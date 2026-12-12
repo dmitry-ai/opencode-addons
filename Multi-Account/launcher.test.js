@@ -92,7 +92,9 @@ test('launch rejects unknown or disabled profiles and spawns OpenCode.exe with i
 		await assert.rejects(() => launch('A7', [], {profilesFile, roaming}), /disabled/);
 		const spawned = [];
 		const branded = [];
+		// 2026-12-12 "Stub activate option in launcher spawn unit test": https://github.com/dmitry-ai/opencode-addons/issues/9
 		const result = await launch('A6', ['C:\\work\\repo'], {
+			activate: () => false,
 			executable: fakeExe,
 			profilesFile,
 			roaming,

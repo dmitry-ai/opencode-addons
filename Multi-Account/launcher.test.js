@@ -5,7 +5,8 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const test = require('node:test');
-const {activateExistingWindow, childEnvironment, launch, prepareProfile, spawnOptions} = require('./launcher');
+// 2026-12-12 "Add Harness lifecycle hook plugin and unified A0.O/A6.O plugin installation": https://github.com/dmitry-ai/opencode-addons/issues/13
+const {activateExistingWindow, childEnvironment, launch, prepareById, prepareProfile, spawnOptions} = require('./launcher');
 const {readProfiles, resolveProfilePaths} = require('./profiles');
 test('profiles.json resolves A0 and A6 with OpenCode-A6 isolation paths', () => {
 	const roaming = path.join(os.tmpdir(), 'oc-test-roaming');
@@ -193,6 +194,43 @@ test('launch activates an existing secondary window without spawning and never a
 		await launch('A0', [], options(true));
 		assert.deepEqual(activated, []);
 		assert.deepEqual(spawned, ['spawn', 'brand']);
+	}
+	finally {
+		fs.rmSync(tempRoot, {recursive: true, force: true});
+	}
+});
+// 2026-12-12 "Add Harness lifecycle hook plugin and unified A0.O/A6.O plugin installation": https://github.com/dmitry-ai/opencode-addons/issues/13
+test('childEnvironment sets OPENCODE_INSTANCE and launch/prepareById accept A0.O and A6.O shortcut aliases', async () => {
+	const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'oc-alias-'));
+	try {
+		const home = path.join(tempRoot, 'home');
+		const roaming = path.join(tempRoot, 'Roaming');
+		const profilesFile = path.join(tempRoot, 'profiles.json');
+		const fakeExe = path.join(tempRoot, 'OpenCode.exe');
+		fs.writeFileSync(fakeExe, 'MZ', 'utf8');
+		fs.writeFileSync(profilesFile, JSON.stringify({
+			schemaVersion: 1,
+			profiles: [
+				{id: 'A0', shortcutName: 'A0.O', userData: null},
+				{id: 'A6', shortcutName: 'A6.O', userData: 'OpenCode-A6'}
+			]
+		}), 'utf8');
+		const env = childEnvironment(resolveProfilePaths({id: 'A6', shortcutName: 'A6.O', userData: 'OpenCode-A6'}, {home, roaming}), {USERPROFILE: home});
+		assert.equal(env.OPENCODE_ACCOUNT, 'A6');
+		assert.equal(env.OPENCODE_INSTANCE, 'A6.O');
+		const prepA0 = prepareById('A0.O', {home, profilesFile, roaming});
+		const prepA6 = prepareById('A6.O', {home, profilesFile, roaming});
+		assert.equal(prepA0.id, 'A0');
+		assert.equal(prepA6.id, 'A6');
+		const launched = await launch('A6.O', [], {
+			activate: () => true,
+			executable: fakeExe,
+			home,
+			profilesFile,
+			roaming
+		});
+		assert.equal(launched.id, 'A6');
+		assert.equal(launched.activated, true);
 	}
 	finally {
 		fs.rmSync(tempRoot, {recursive: true, force: true});

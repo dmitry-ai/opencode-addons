@@ -66,6 +66,7 @@ const readHarnessVariables = ({start = __dirname, env = process.env} = {}) => {
 /**
  * @used-by {@link import('./harness-paths.js')}
  * @used-by {@link import('./harness-paths.test.js')}
+ * @used-by {@link import('./plugins/harness-lifecycle/bridge.js')} (resolveScriptsDir)
  * @used-by {@link import('./profiles.js').readProfiles}
  * @used-by {@link import('./profiles.js')}
  */

@@ -67,6 +67,8 @@ const childEnvironment = (profile, original = process.env) => {
 	}
 	r.OPENCODE_ORIGINAL_USERPROFILE = realHome;
 	r.OPENCODE_ACCOUNT = profile.id;
+	// 2026-12-12 "Add Harness lifecycle hook plugin and unified A0.O/A6.O plugin installation": https://github.com/dmitry-ai/opencode-addons/issues/13
+	r.OPENCODE_INSTANCE = profile.shortcutName;
 	return r;
 };
 /**
@@ -102,7 +104,12 @@ const ensureSkillsJunction = (targetDir, sourceDir) => {
 			fs.symlinkSync(sourceDir, targetDir, 'junction');
 		}
 		else if (stat.isSymbolicLink()) {
-			const current = fs.realpathSync(targetDir);
+			// 2026-12-12 "Add Harness lifecycle hook plugin and unified A0.O/A6.O plugin installation": https://github.com/dmitry-ai/opencode-addons/issues/13
+			let current = '';
+			try {
+				current = fs.realpathSync(targetDir);
+			}
+			catch {}
 			const wanted = fs.realpathSync(sourceDir);
 			if (current.toLowerCase() !== wanted.toLowerCase()) {
 				fs.rmSync(targetDir, {recursive: true, force: true});
@@ -122,7 +129,8 @@ const launch = async (id, extraArgs = [], options = {}) => {
 		home: options.home,
 		roaming: options.roaming
 	});
-	const profile = profiles.find(item => item.id === id);
+	// 2026-12-12 "Add Harness lifecycle hook plugin and unified A0.O/A6.O plugin installation": https://github.com/dmitry-ai/opencode-addons/issues/13
+	const profile = profiles.find(item => item.id === id || item.shortcutName === id);
 	if (!profile) {
 		throw Error('Unknown profile: ' + id);
 	}
@@ -157,6 +165,7 @@ const launch = async (id, extraArgs = [], options = {}) => {
 // 2026-12-12 "Load Harness global rules and shared skills in every OpenCode profile": https://github.com/dmitry-ai/opencode-addons/issues/6
 /**
  * @used-by {@link import('./launcher.js')}
+ * @used-by {@link import('./launcher.test.js')}
  * @used-by {@link import('./profile-config.test.js')}
  */
 const prepareById = (id, options = {}) => {
@@ -165,7 +174,8 @@ const prepareById = (id, options = {}) => {
 		filename: options.profilesFile,
 		home: options.home,
 		roaming: options.roaming
-	}).find(item => item.id === id);
+	// 2026-12-12 "Add Harness lifecycle hook plugin and unified A0.O/A6.O plugin installation": https://github.com/dmitry-ai/opencode-addons/issues/13
+	}).find(item => item.id === id || item.shortcutName === id);
 	if (!profile) {
 		throw Error('Unknown profile: ' + id);
 	}
@@ -192,13 +202,16 @@ const prepareProfile = profile => {
 		const opencodeConfigDir = path.join(profile.xdgConfigHome, 'opencode');
 		fs.mkdirSync(opencodeConfigDir, {recursive: true});
 		ensureServicePort(opencodeConfigDir, profile.servicePort);
-		// 2026-12-12 "Restore the real USERPROFILE for OpenCode shell commands": https://github.com/dmitry-ai/opencode-addons/issues/5
-		const pluginsDir = path.join(opencodeConfigDir, 'plugins');
-		fs.mkdirSync(pluginsDir, {recursive: true});
-		ensureSkillsJunction(path.join(pluginsDir, 'harness-shell-env'), path.join(__dirname, 'plugins', 'harness-shell-env'));
 	}
 	// 2026-12-12 "Load Harness global rules and shared skills in every OpenCode profile": https://github.com/dmitry-ai/opencode-addons/issues/6
 	fs.mkdirSync(profile.configDir, {recursive: true});
+	// 2026-12-12 "Restore the real USERPROFILE for OpenCode shell commands": https://github.com/dmitry-ai/opencode-addons/issues/5
+	// 2026-12-12 "Add Harness lifecycle hook plugin and unified A0.O/A6.O plugin installation": https://github.com/dmitry-ai/opencode-addons/issues/13
+	const pluginsDir = path.join(profile.configDir, 'plugins');
+	fs.mkdirSync(pluginsDir, {recursive: true});
+	for (const pluginName of ['harness-lifecycle', 'harness-shell-env']) {
+		ensureSkillsJunction(path.join(pluginsDir, pluginName), path.join(__dirname, 'plugins', pluginName));
+	}
 	ensureSkillsJunction(path.join(profile.configDir, 'skills'), profile.skillsRoot);
 	ensureInstructions(profile.configDir, listAlwaysOnRules(profile.rulesRoot), profile.rulesRoot);
 };

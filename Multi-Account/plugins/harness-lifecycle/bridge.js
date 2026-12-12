@@ -4,9 +4,10 @@ const cp = require('node:child_process');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const trackedMarkers = ['\ua616', '\ua66e', '.agents', path.join('_', '\ua616'), path.join('_', '\ua66e')];
+// 2026-12-12 "Harden OpenCode installer worktree safety and lifecycle hook activation": https://github.com/dmitry-ai/opencode-addons/issues/14
 let cachedLazyFlag = null;
 const cachedScriptsDirs = new Map();
+const trackedMarkers = ['\ua616', '\ua66e', '.agents', path.join('_', '\ua616'), path.join('_', '\ua66e')];
 /**
  * @used-by {@link import('./bridge.js')}
  * @used-by {@link import('./index.js').createSetup}
@@ -39,14 +40,35 @@ const extractJournalTitle = text => {
 	const match = 'string' === typeof text ? text.match(/\bjournal_title=([^)]+?)(?:,\s*[a-z_]+=|\))/) : null;
 	return match ? match[1].trim() : null;
 };
+// 2026-12-12 "Harden OpenCode installer worktree safety and lifecycle hook activation": https://github.com/dmitry-ai/opencode-addons/issues/14
 /**
  * @used-by {@link import('./bridge.js')}
+ * @used-by {@link mapToolCalls}
  * @used-by {@link mapToolCall}
  */
-const extractPatchTarget = (patchText, cwd) => {
-	const match = 'string' === typeof patchText ? patchText.match(/^\*\*\*\s+(?:Add|Delete|Update)\s+File:\s+(.+)$/m) : null;
-	const rel = match ? match[1].trim() : '';
-	return rel ? (path.isAbsolute(rel) ? rel : (cwd ? path.join(cwd, rel) : rel)) : cwd;
+const extractPatchTargets = (patchText, cwd) => {
+	const seen = new Set();
+	const r = [];
+	if ('string' === typeof patchText) {
+		const re = /^\*\*\*\s+(?:(?:Add|Delete|Update)\s+File|Move\s+to):\s+(.+)$/gm;
+		let m = re.exec(patchText);
+		while (null !== m) {
+			const rel = m[1].trim();
+			if (rel) {
+				const full = path.isAbsolute(rel) ? rel : (cwd ? path.join(cwd, rel) : rel);
+				const key = full.toLowerCase();
+				if (!seen.has(key)) {
+					seen.add(key);
+					r.push(full);
+				}
+			}
+			m = re.exec(patchText);
+		}
+	}
+	if (0 === r.length && cwd) {
+		r.push(cwd);
+	}
+	return r;
 };
 /**
  * @used-by {@link import('../../harness-lifecycle.test.js')}
@@ -55,25 +77,30 @@ const extractPatchTarget = (patchText, cwd) => {
  * @used-by {@link import('./index.js')}
  */
 const invokeHook = async (scriptName, payload, options = {}) => {
-	const env = options.env ?? process.env;
+	const opts = options && 'object' === typeof options ? options : {};
+	const env = opts.env ?? process.env;
 	const identity = resolveRuntimeIdentity(env);
-	const childEnv = {...env, PYTHONIOENCODING: 'utf-8', PYTHONUTF8: '1'};
-	if (env.OPENCODE_ORIGINAL_USERPROFILE) {
-		childEnv.USERPROFILE = env.OPENCODE_ORIGINAL_USERPROFILE;
-	}
-	if (!childEnv.OPENCODE_ACCOUNT) {
-		childEnv.OPENCODE_ACCOUNT = identity.account;
-	}
-	if (!childEnv.OPENCODE_INSTANCE) {
-		childEnv.OPENCODE_INSTANCE = identity.instance;
-	}
-	const prefix = options.spawn ? (cachedLazyFlag ?? []) : await resolvePythonPrefixArgs(childEnv, options.signal);
-	const cmd = resolveHookCommand(scriptName, identity.configDir, env, prefix);
+	// 2026-12-12 "Harden OpenCode installer worktree safety and lifecycle hook activation": https://github.com/dmitry-ai/opencode-addons/issues/14
+	const baseCmd = opts.signal?.aborted ? null : resolveHookCommand(scriptName, identity.configDir, env, [], opts);
 	let r = {};
-	if (cmd && !options.signal?.aborted) {
-		const spawnFn = options.spawn || cp.spawn;
-		const timeoutMs = options.timeoutMs ?? 15000;
-		r = await spawnHookJson(spawnFn, cmd, payload, childEnv, timeoutMs, options.signal);
+	if (baseCmd) {
+		const childEnv = {...env, PYTHONIOENCODING: 'utf-8', PYTHONUTF8: '1'};
+		if (env.OPENCODE_ORIGINAL_USERPROFILE) {
+			childEnv.USERPROFILE = env.OPENCODE_ORIGINAL_USERPROFILE;
+		}
+		if (!childEnv.OPENCODE_ACCOUNT) {
+			childEnv.OPENCODE_ACCOUNT = identity.account;
+		}
+		if (!childEnv.OPENCODE_INSTANCE) {
+			childEnv.OPENCODE_INSTANCE = identity.instance;
+		}
+		const prefix = opts.spawn ? (cachedLazyFlag ?? []) : await resolvePythonPrefixArgs(childEnv, opts.signal);
+		const cmd = {args: [...prefix, ...baseCmd.args], exe: baseCmd.exe};
+		if (!opts.signal?.aborted) {
+			const spawnFn = opts.spawn || cp.spawn;
+			const timeoutMs = opts.timeoutMs ?? 15000;
+			r = await spawnHookJson(spawnFn, cmd, payload, childEnv, timeoutMs, opts.signal);
+		}
 	}
 	return r;
 };
@@ -104,8 +131,7 @@ const isTrackedWorkspace = dir => {
 /**
  * @used-by {@link import('../../harness-lifecycle.test.js')}
  * @used-by {@link import('./bridge.js')}
- * @used-by {@link import('./index.js').createSetup}
- * @used-by {@link import('./index.js')}
+ * @used-by {@link mapToolCalls}
  */
 const mapToolCall = (tool, input, cwd = '') => {
 	const raw = input && 'object' === typeof input ? input : {};
@@ -134,7 +160,8 @@ const mapToolCall = (tool, input, cwd = '') => {
 	}
 	else if ('patch' === tool) {
 		const text = 'string' === typeof raw.patchText ? raw.patchText : '';
-		r = {args: {Path: extractPatchTarget(text, cwd), Replacement: text, Target: ''}, name: 'edit_file'};
+		const targets = extractPatchTargets(text, cwd);
+		r = 0 < targets.length ? {args: {Path: targets[0], Replacement: text, Target: null}, name: 'edit_file'} : null;
 	}
 	else if ('subagent' === tool) {
 		const sub = {Prompt: 'string' === typeof raw.prompt ? raw.prompt : '', TypeName: 'string' === typeof raw.agent ? raw.agent : ''};
@@ -158,6 +185,26 @@ const mapToolCall = (tool, input, cwd = '') => {
 	}
 	return r;
 };
+// 2026-12-12 "Harden OpenCode installer worktree safety and lifecycle hook activation": https://github.com/dmitry-ai/opencode-addons/issues/14
+/**
+ * @used-by {@link import('../../harness-lifecycle.test.js')}
+ * @used-by {@link import('./bridge.js')}
+ * @used-by {@link import('./index.js').createSetup}
+ * @used-by {@link import('./index.js')}
+ */
+const mapToolCalls = (tool, input, cwd = '') => {
+	let r;
+	if ('patch' !== tool) {
+		const single = mapToolCall(tool, input, cwd);
+		r = single ? [single] : [];
+	}
+	else {
+		const raw = input && 'object' === typeof input ? input : {};
+		const text = 'string' === typeof raw.patchText ? raw.patchText : '';
+		r = extractPatchTargets(text, cwd).map(targetPath => ({args: {Path: targetPath, Replacement: text, Target: null}, name: 'edit_file'}));
+	}
+	return r;
+};
 /**
  * @used-by {@link import('./bridge.js')}
  * @used-by {@link mapToolCall}
@@ -178,18 +225,20 @@ const normalizeQuestions = rawQuestions => (Array.isArray(rawQuestions) ? rawQue
 	}).filter(Boolean);
 	return {options: opts, question: 'string' === typeof obj.question ? obj.question : ''};
 });
+// 2026-12-12 "Harden OpenCode installer worktree safety and lifecycle hook activation": https://github.com/dmitry-ai/opencode-addons/issues/14
 /**
  * @used-by {@link import('./bridge.js')}
  * @used-by {@link invokeHook}
  */
-const resolveHookCommand = (scriptName, configDir, env = process.env, prefixArgs = []) => {
+const resolveHookCommand = (scriptName, configDir, env = process.env, prefixArgs = [], options = {}) => {
+	const safeEnv = env && 'object' === typeof env ? env : {};
 	const runner = path.join(configDir, 'harness_hook_runner.py');
 	let r = null;
 	if (fs.existsSync(runner)) {
 		r = {args: [...prefixArgs, runner, scriptName], exe: 'python'};
 	}
-	else {
-		const scriptsDir = resolveScriptsDir(env);
+	else if (true === options?.allowDirectFallback || '1' === String(safeEnv.HARNESS_LIFECYCLE_DIRECT_FALLBACK || '').trim()) {
+		const scriptsDir = resolveScriptsDir(safeEnv);
 		const direct = scriptsDir ? path.join(scriptsDir, scriptName) : '';
 		if (direct && fs.existsSync(direct)) {
 			r = {args: [...prefixArgs, direct], exe: 'python'};
@@ -272,14 +321,15 @@ const resolvePythonPrefixArgs = (childEnv, signal) => {
  * @used-by {@link invokeHook}
  */
 const resolveRuntimeIdentity = (env = process.env) => {
-	const testRoot = 'string' === typeof env.OPENCODE_DESKTOP_TEST_ROOT && env.OPENCODE_DESKTOP_TEST_ROOT.trim() ? env.OPENCODE_DESKTOP_TEST_ROOT.trim() : '';
-	const home = 'string' === typeof env.OPENCODE_ORIGINAL_USERPROFILE && env.OPENCODE_ORIGINAL_USERPROFILE.trim()
-		? env.OPENCODE_ORIGINAL_USERPROFILE.trim()
-		: ('string' === typeof env.USERPROFILE && env.USERPROFILE.trim() ? env.USERPROFILE.trim() : os.homedir());
-	const rawAcc = 'string' === typeof env.OPENCODE_ACCOUNT && env.OPENCODE_ACCOUNT.trim() ? env.OPENCODE_ACCOUNT.trim() : (testRoot ? 'A6' : 'A0');
+	const safeEnv = env && 'object' === typeof env ? env : {};
+	const testRoot = 'string' === typeof safeEnv.OPENCODE_DESKTOP_TEST_ROOT && safeEnv.OPENCODE_DESKTOP_TEST_ROOT.trim() ? safeEnv.OPENCODE_DESKTOP_TEST_ROOT.trim() : '';
+	const home = 'string' === typeof safeEnv.OPENCODE_ORIGINAL_USERPROFILE && safeEnv.OPENCODE_ORIGINAL_USERPROFILE.trim()
+		? safeEnv.OPENCODE_ORIGINAL_USERPROFILE.trim()
+		: ('string' === typeof safeEnv.USERPROFILE && safeEnv.USERPROFILE.trim() ? safeEnv.USERPROFILE.trim() : os.homedir());
+	const rawAcc = 'string' === typeof safeEnv.OPENCODE_ACCOUNT && safeEnv.OPENCODE_ACCOUNT.trim() ? safeEnv.OPENCODE_ACCOUNT.trim() : (testRoot ? 'A6' : 'A0');
 	const account = rawAcc.includes('.') ? rawAcc.split('.')[0] : rawAcc;
-	const instance = 'string' === typeof env.OPENCODE_INSTANCE && env.OPENCODE_INSTANCE.trim()
-		? env.OPENCODE_INSTANCE.trim()
+	const instance = 'string' === typeof safeEnv.OPENCODE_INSTANCE && safeEnv.OPENCODE_INSTANCE.trim()
+		? safeEnv.OPENCODE_INSTANCE.trim()
 		: (rawAcc.includes('.') ? rawAcc : `${account}.O`);
 	const configDir = testRoot ? path.join(testRoot, 'config', 'opencode') : path.join(home, '.config', 'opencode');
 	const dbPath = testRoot ? path.join(testRoot, 'data', 'opencode', 'opencode.db') : path.join(home, '.local', 'share', 'opencode', 'opencode.db');
@@ -397,4 +447,4 @@ const spawnHookJson = (spawnFn, cmd, payload, childEnv, timeoutMs, signal) => ne
 		}
 	}
 });
-module.exports = {extractInjectedMessage, extractJournalTitle, invokeHook, isTrackedWorkspace, mapToolCall, resolveHookCommand, resolveRuntimeIdentity, sameDirectory};
+module.exports = {extractInjectedMessage, extractJournalTitle, invokeHook, isTrackedWorkspace, mapToolCall, mapToolCalls, resolveHookCommand, resolveRuntimeIdentity, sameDirectory};

@@ -13,7 +13,7 @@ const plugin = require('./plugins/harness-lifecycle');
  * @used-by {@link import('./harness-lifecycle.test.js')}
  */
 const createMockContext = ({directory, rejectExperimentalIdle = false, rejectSynthetic = false, sessions = {}}) => {
-	const calls = {entries: [], hooks: [], interrupts: [], synthetics: [], updates: []};
+	const calls = {entries: [], gets: [], hooks: [], interrupts: [], synthetics: [], updates: []};
 	const sessionHooks = {};
 	const toolHooks = {};
 	const queue = [];
@@ -55,7 +55,10 @@ const createMockContext = ({directory, rejectExperimentalIdle = false, rejectSyn
 		},
 		location: {directory},
 		session: {
-			get: async ({sessionID}) => sessions[sessionID] ? {data: sessions[sessionID]} : Promise.reject(Error('Not found')),
+			get: async ({sessionID}) => {
+				calls.gets.push(sessionID);
+				return sessions[sessionID] ? {data: sessions[sessionID]} : Promise.reject(Error('Not found'));
+			},
 			hook: async (name, cb) => {
 				if (rejectExperimentalIdle && 'experimental.idle' === name) {
 					throw Error('Unsupported hook');
@@ -119,6 +122,8 @@ test('bridge maps OpenCode tools to canonical Harness PreToolUse calls and skips
 	const patchCall = bridge.mapToolCall('patch', {patchText: '*** Begin Patch\n*** Update File: scripts/a.py\n@@\n-a\n+b\n*** End Patch'}, 'C:/repo');
 	assert.equal(patchCall.name, 'edit_file');
 	assert.equal(patchCall.args.Path.replaceAll('\\', '/'), 'C:/repo/scripts/a.py');
+	// 2026-12-12 "Harden OpenCode installer worktree safety and lifecycle hook activation": https://github.com/dmitry-ai/opencode-addons/issues/14
+	assert.equal(patchCall.args.Target, null);
 	assert.deepEqual(bridge.mapToolCall('subagent', {agent: 'arch-auditor', description: 'audit', model: 'google-ai-plan/gemini-4-neon', prompt: 'review'}, 'C:/root'), {args: {Description: 'audit', Prompt: 'review', Subagents: [{Model: 'google-ai-plan/gemini-4-neon', Prompt: 'review', TypeName: 'arch-auditor'}], TypeName: 'arch-auditor'}, name: 'invoke_subagent'});
 	assert.deepEqual(bridge.mapToolCall('question', {questions: [{options: [{description: 'first choice', label: 'A'}, 'B'], question: 'q'}]}, 'C:/root'), {args: {questions: [{options: ['A: first choice', 'B'], question: 'q'}]}, name: 'ask_question'});
 	assert.equal(bridge.mapToolCall('glob', {pattern: '**/*.js'}, 'C:/root'), null);
@@ -153,13 +158,30 @@ test('bridge detects deeply nested tracked workspaces, extracts multi-turn title
 		fs.writeFileSync(path.join(fakeScripts, 'check_stop_gate.py'), '# stub\n', 'utf8');
 		const pathsFile = path.join(root, 'paths.json');
 		fs.writeFileSync(pathsFile, JSON.stringify({variables: {HARNESS_SCRIPTS_DIR: fakeScripts.replaceAll('\\', '/')}}), 'utf8');
-		const cmd = linkedBridge.resolveHookCommand('check_stop_gate.py', path.join(root, 'no-runner'), {HARNESS_PATHS_FILE: pathsFile});
+		// 2026-12-12 "Harden OpenCode installer worktree safety and lifecycle hook activation": https://github.com/dmitry-ai/opencode-addons/issues/14
+		const noRunner = path.join(root, 'no-runner');
+		assert.equal(linkedBridge.resolveHookCommand('check_stop_gate.py', noRunner, {HARNESS_PATHS_FILE: pathsFile}), null);
+		assert.equal(linkedBridge.resolveHookCommand('check_stop_gate.py', noRunner, {HARNESS_LIFECYCLE_DIRECT_FALLBACK: '0', HARNESS_PATHS_FILE: pathsFile}, [], {allowDirectFallback: '1'}), null);
+		assert.equal(linkedBridge.resolveHookCommand('check_stop_gate.py', noRunner, null, [], null), null);
+		const byOpt = linkedBridge.resolveHookCommand('check_stop_gate.py', noRunner, {HARNESS_PATHS_FILE: pathsFile}, [], {allowDirectFallback: true});
+		assert.equal(byOpt?.exe, 'python');
+		const cmd = linkedBridge.resolveHookCommand('check_stop_gate.py', noRunner, {HARNESS_LIFECYCLE_DIRECT_FALLBACK: '1', HARNESS_PATHS_FILE: pathsFile});
 		assert.equal(cmd?.exe, 'python');
 		assert.equal(cmd?.args.at(-1).replaceAll('\\', '/'), path.join(fakeScripts, 'check_stop_gate.py').replaceAll('\\', '/'));
 	});
 });
-test('bridge invokeHook runs asynchronously, guards EPIPE and pre-aborted signals, and propagates canonical env', async () => {
+test('bridge invokeHook runs asynchronously, guards EPIPE and pre-aborted signals, and stays dormant without runner', async () => {
 	await withTemp(async root => {
+		let dormantSpawns = 0;
+		const dormantRes = await bridge.invokeHook('check_stop_gate.py', {}, {
+			env: {OPENCODE_ORIGINAL_USERPROFILE: root, USERPROFILE: root},
+			spawn: () => {
+				dormantSpawns += 1;
+				return new EventEmitter();
+			}
+		});
+		assert.deepEqual(dormantRes, {});
+		assert.equal(dormantSpawns, 0);
 		const cfgDir = path.join(root, '.config', 'opencode');
 		fs.mkdirSync(cfgDir, {recursive: true});
 		fs.writeFileSync(path.join(cfgDir, 'harness_hook_runner.py'), '# stub\n', 'utf8');
@@ -315,7 +337,7 @@ test('harness-lifecycle runs PreInvocation, updates title, enforces PreToolUse f
 test('harness-lifecycle catches synthetic rejections and falls back to session.idle when experimental.idle is unavailable', async () => {
 	await withTemp(async root => {
 		fs.mkdirSync(path.join(root, '\ua616'), {recursive: true});
-		const sessions = {ses_prim: {id: 'ses_prim', location: {directory: root}, parentID: null}};
+		const sessions = {ses_prim: {id: 'ses_prim', location: {directory: root}, outcome: 'succeeded', parentID: null}};
 		const runHook = async () => ({decision: 'continue', reason: 'FILE-3 Stop Gate: run answer-prepare'});
 		const mock = createMockContext({directory: root, rejectExperimentalIdle: true, rejectSynthetic: true, sessions});
 		const cleanup = await plugin.createSetup({env: {OPENCODE_ACCOUNT: 'A0', USERPROFILE: root}, runHook})(mock.ctx);
@@ -354,6 +376,74 @@ test('harness-lifecycle emits synthetic error and interrupts on PreInvocation te
 		assert.equal(mock.calls.interrupts.length, 1);
 		assert.equal(mock.calls.interrupts[0].sessionID, 'ses_bad');
 		assert.equal(mock.calls.interrupts[0].resume, false);
+		cleanup();
+	});
+});
+// 2026-12-12 "Harden OpenCode installer worktree safety and lifecycle hook activation": https://github.com/dmitry-ai/opencode-addons/issues/14
+test('bridge extracts every multi-file patch target including Delete, Move to, deduplication, and headerless cwd fallback', async () => {
+	await withTemp(async root => {
+		const patchText = '*** Begin Patch\n*** Update File: benign.txt\n*** Move to: scripts/renamed.py\n*** Delete File: old.py\n*** Update File: benign.txt\n*** Add File: \ua66e/\u227a/1-20/1.md\n*** End Patch';
+		const calls = bridge.mapToolCalls('patch', {patchText}, root);
+		assert.equal(calls.length, 4);
+		for (const c of calls) {
+			assert.equal(c.name, 'edit_file');
+			assert.equal(c.args.Target, null);
+		}
+		assert.equal(calls[2].args.Path.replaceAll('\\', '/').endsWith('/old.py'), true);
+		assert.equal(calls[3].args.Path.replaceAll('\\', '/').endsWith('/\ua66e/\u227a/1-20/1.md'), true);
+		const fallback = bridge.mapToolCalls('patch', {patchText: 'raw diff without headers'}, root);
+		assert.equal(fallback.length, 1);
+		assert.equal(fallback[0].args.Path, root);
+	});
+});
+test('harness-lifecycle gates all multi-file patch targets, filters failed/interrupted session.idle fallback, and evicts sessionCache and titles on session.moved', async () => {
+	await withTemp(async root => {
+		fs.mkdirSync(path.join(root, '\ua616'), {recursive: true});
+		const gatedPaths = [];
+		const runHook = async (script, payload) => {
+			let r = {};
+			if ('check_pre_invocation.py' === script) {
+				r = {injectSteps: [{systemMessage: {systemMessage: 'Harness PreInvocation (journal_title=99).'}}]};
+			}
+			else if ('check_rules_and_server_gate.py' === script) {
+				gatedPaths.push(payload.toolCall.args.Path);
+				r = String(payload.toolCall.args.Path).includes('secret.py') ? {decision: 'deny', reason: 'BLOCKED second file'} : {decision: 'allow'};
+			}
+			else if ('check_stop_gate.py' === script) {
+				r = {decision: 'continue', reason: 'StopGate'};
+			}
+			return r;
+		};
+		const sessions = {
+			ses_fail: {id: 'ses_fail', location: {directory: root}, outcome: 'failed', parentID: null},
+			ses_int: {id: 'ses_int', location: {directory: root}, outcome: 'interrupted', parentID: null},
+			ses_ok: {id: 'ses_ok', location: {directory: root}, outcome: 'succeeded', parentID: null}
+		};
+		const mock = createMockContext({directory: root, rejectExperimentalIdle: true, sessions});
+		const cleanup = await plugin.createSetup({env: {OPENCODE_ACCOUNT: 'A0', USERPROFILE: root}, runHook})(mock.ctx);
+		await mock.sessionHooks.context({agent: 'build', messages: [], options: {}, sessionID: 'ses_ok', system: [], tools: {}});
+		const beforeMoveTitle = {result: undefined, sessionID: 'ses_ok'};
+		await mock.sessionHooks.title(beforeMoveTitle);
+		assert.equal(beforeMoveTitle.result, '99');
+		const getsBeforeMove = mock.calls.gets.filter(id => 'ses_ok' === id).length;
+		const patchText = '*** Begin Patch\n*** Update File: first.txt\n*** Update File: secret.py\n*** End Patch';
+		await assert.rejects(() => mock.toolHooks['execute.before']({id: 'p1', input: {patchText}, sessionID: 'ses_ok', tool: 'patch'}), /BLOCKED second file/);
+		assert.equal(gatedPaths.length, 2);
+		assert.equal(mock.calls.gets.filter(id => 'ses_ok' === id).length, getsBeforeMove);
+		mock.emitEvent({data: {sessionID: 'ses_ok'}, type: 'session.moved'});
+		await new Promise(resolve => setTimeout(resolve, 25));
+		const movedTitle = {result: undefined, sessionID: 'ses_ok'};
+		await mock.sessionHooks.title(movedTitle);
+		assert.equal(movedTitle.result, undefined);
+		await mock.toolHooks['execute.before']({id: 'r1', input: {path: path.join(root, 'first.txt')}, sessionID: 'ses_ok', tool: 'read'});
+		assert.equal(mock.calls.gets.filter(id => 'ses_ok' === id).length, getsBeforeMove + 1);
+		mock.emitEvent({data: {sessionID: 'ses_fail'}, type: 'session.idle'});
+		mock.emitEvent({data: {sessionID: 'ses_int'}, type: 'session.idle'});
+		await new Promise(resolve => setTimeout(resolve, 25));
+		assert.equal(mock.calls.synthetics.length, 0);
+		mock.emitEvent({data: {sessionID: 'ses_ok'}, type: 'session.idle'});
+		await new Promise(resolve => setTimeout(resolve, 25));
+		assert.equal(mock.calls.synthetics.length, 1);
 		cleanup();
 	});
 });

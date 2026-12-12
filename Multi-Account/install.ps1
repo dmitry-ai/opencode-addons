@@ -1,6 +1,39 @@
 # 2026-12-12 Dmitrii Fediuk https://github.com/dmitrii-fediuk
 # "Implement Multi-Account support for OpenCode profile A6": https://github.com/dmitry-ai/opencode-addons/issues/2
 $ErrorActionPreference = 'Stop'
+# 2026-12-12 "Harden OpenCode installer worktree safety and lifecycle hook activation": https://github.com/dmitry-ai/opencode-addons/issues/14
+function Assert-CanonicalInstallRoot {
+	param(
+		[Parameter(Mandatory = $true)][string]$ScriptRoot
+	)
+	$resolved = [System.IO.Path]::GetFullPath($ScriptRoot)
+	if (Test-Path -LiteralPath $resolved) {
+		$item = Get-Item -LiteralPath $resolved -Force -ErrorAction SilentlyContinue
+		if ($item -and $item.LinkTarget) {
+			$resolved = [System.IO.Path]::GetFullPath($item.LinkTarget)
+		}
+	}
+	$norm = $resolved -replace '\\', '/'
+	$worktreeMarker = '/' + [char]0xA616 + '/data/worktrees/'
+	if ($norm.ToLowerInvariant().Contains($worktreeMarker.ToLowerInvariant())) {
+		throw "Refusing to run install.ps1 from a linked worktree ($resolved). Run install.ps1 only from canonical main."
+	}
+	$cur = $resolved
+	while ($cur) {
+		$gitEntry = Join-Path $cur '.git'
+		if (Test-Path -LiteralPath $gitEntry -PathType Leaf) {
+			throw "Refusing to run install.ps1 from a linked git worktree ($resolved). Run install.ps1 only from canonical main."
+		}
+		if (Test-Path -LiteralPath $gitEntry -PathType Container) {
+			break
+		}
+		$parent = Split-Path -Parent $cur
+		if (-not $parent -or $parent -eq $cur) {
+			break
+		}
+		$cur = $parent
+	}
+}
 # 2026-12-12 "Atomically replace busy WindowIdentity.exe during Multi-Account installation": https://github.com/dmitry-ai/opencode-addons/issues/12
 function Invoke-WindowIdentityBuild {
 	param(
@@ -39,6 +72,8 @@ function Invoke-WindowIdentityBuild {
 	}
 }
 if ('.' -ne $MyInvocation.InvocationName) {
+	# 2026-12-12 "Harden OpenCode installer worktree safety and lifecycle hook activation": https://github.com/dmitry-ai/opencode-addons/issues/14
+	Assert-CanonicalInstallRoot -ScriptRoot $PSScriptRoot
 	. (Join-Path $PSScriptRoot 'shortcut.ps1')
 	& (Join-Path $PSScriptRoot 'build-icon.ps1') | Out-Null
 	Invoke-WindowIdentityBuild -SourceFile (Join-Path $PSScriptRoot 'WindowIdentity.cs') -TargetPath (Join-Path $PSScriptRoot 'WindowIdentity.exe')

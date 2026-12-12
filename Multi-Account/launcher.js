@@ -1,6 +1,8 @@
 // 2026-12-12 Dmitrii Fediuk https://github.com/dmitrii-fediuk
 const cp = require('node:child_process');
 const fs = require('node:fs');
+// 2026-12-12 "Harden OpenCode installer worktree safety and lifecycle hook activation": https://github.com/dmitry-ai/opencode-addons/issues/14
+const os = require('node:os');
 const path = require('node:path');
 const {ensureInstructions, listAlwaysOnRules} = require('./profile-config');
 const {readProfiles} = require('./profiles');
@@ -17,6 +19,22 @@ const activateExistingWindow = ({helper = path.join(__dirname, 'WindowIdentity.e
 		r = 0 === spawnSync(helper, ['--activate', profile.id], {timeout: 5000, windowsHide: true}).status;
 	}
 	return r;
+};
+// 2026-12-12 "Harden OpenCode installer worktree safety and lifecycle hook activation": https://github.com/dmitry-ai/opencode-addons/issues/14
+/**
+ * @used-by {@link import('./launcher.js')}
+ * @used-by {@link import('./launcher.test.js')}
+ * @used-by {@link prepareProfile}
+ */
+const assertSafePrepareTarget = (profile, scriptDir = __dirname) => {
+	if (isLinkedWorktreeDir(scriptDir)) {
+		const keys = 'A0' === profile?.id ? ['configDir'] : ['configDir', 'homeDir', 'profileRoot', 'xdgConfigHome'];
+		const targets = keys.map(key => profile?.[key]).filter(val => 'string' === typeof val && val.trim());
+		if (0 === targets.length || targets.some(target => !isUnderTempDir(target))) {
+			const bad = targets.find(target => !isUnderTempDir(target)) || profile?.id || 'unknown';
+			throw Error(`Refusing to mutate live OpenCode profile (${bad}) from a linked worktree (${scriptDir}). Run from canonical main.`);
+		}
+	}
 };
 // 2026-12-12 "Implement Multi-Account support for OpenCode profile A6": https://github.com/dmitry-ai/opencode-addons/issues/2
 /**
@@ -118,6 +136,52 @@ const ensureSkillsJunction = (targetDir, sourceDir) => {
 		}
 	}
 };
+// 2026-12-12 "Harden OpenCode installer worktree safety and lifecycle hook activation": https://github.com/dmitry-ai/opencode-addons/issues/14
+/**
+ * @used-by {@link assertSafePrepareTarget}
+ * @used-by {@link import('./launcher.js')}
+ */
+const isLinkedWorktreeDir = dir => {
+	let r = false;
+	if ('string' === typeof dir && dir.trim()) {
+		let resolved = path.resolve(dir);
+		try {
+			resolved = fs.realpathSync(resolved);
+		}
+		catch {}
+		if (resolved.replaceAll('\\', '/').toLowerCase().includes('/\ua616/data/worktrees/')) {
+			r = true;
+		}
+		else {
+			let cur = resolved;
+			while (true) {
+				const stat = fs.lstatSync(path.join(cur, '.git'), {throwIfNoEntry: false});
+				if (stat) {
+					r = stat.isFile();
+					break;
+				}
+				const parent = path.dirname(cur);
+				if (parent === cur) {
+					break;
+				}
+				cur = parent;
+			}
+		}
+	}
+	return r;
+};
+/**
+ * @used-by {@link assertSafePrepareTarget}
+ * @used-by {@link import('./launcher.js')}
+ */
+const isUnderTempDir = targetPath => {
+	let r = false;
+	if ('string' === typeof targetPath && targetPath.trim()) {
+		const rel = path.relative(path.resolve(os.tmpdir()), path.resolve(targetPath));
+		r = '' === rel || (!rel.startsWith('..') && !path.isAbsolute(rel));
+	}
+	return r;
+};
 /**
  * @used-by Multi-Account/launch.vbs
  * @used-by {@link import('./launcher.js')}
@@ -191,6 +255,8 @@ const prepareById = (id, options = {}) => {
  * @used-by {@link prepareById}
  */
 const prepareProfile = profile => {
+	// 2026-12-12 "Harden OpenCode installer worktree safety and lifecycle hook activation": https://github.com/dmitry-ai/opencode-addons/issues/14
+	assertSafePrepareTarget(profile);
 	if ('A0' !== profile.id) {
 		for (const dir of ['data', 'config', 'cache', 'state', 'desktop', 'session', 'documents']) {
 			fs.mkdirSync(path.join(profile.profileRoot, dir), {recursive: true});
@@ -238,4 +304,4 @@ if (module === require.main) {
 		process.exitCode = 1;
 	});
 }
-module.exports = {activateExistingWindow, brandProfileWindow, childEnvironment, ensureServicePort, ensureSkillsJunction, launch, prepareById, prepareProfile, spawnOptions};
+module.exports = {activateExistingWindow, assertSafePrepareTarget, brandProfileWindow, childEnvironment, ensureServicePort, ensureSkillsJunction, launch, prepareById, prepareProfile, spawnOptions};

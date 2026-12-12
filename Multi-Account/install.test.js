@@ -98,3 +98,35 @@ test('Invoke-WindowIdentityBuild leaves existing binary intact and removes temp 
 		fs.rmSync(root, {recursive: true, force: true});
 	}
 });
+// 2026-12-12 "Harden OpenCode installer worktree safety and lifecycle hook activation": https://github.com/dmitry-ai/opencode-addons/issues/14
+test('Assert-CanonicalInstallRoot and top-level install.ps1 reject worktree roots while allowing canonical repo root', () => {
+	const root = fs.mkdtempSync(path.join(os.tmpdir(), 'oc-install-guard-'));
+	try {
+		const wtDir = path.join(root, '\ua616', 'data', 'worktrees', 'oc-fake', 'Multi-Account');
+		fs.mkdirSync(wtDir, {recursive: true});
+		const wtCopy = path.join(wtDir, 'install.ps1');
+		fs.copyFileSync(installScript, wtCopy);
+		const linkedRepo = path.join(root, 'linked', 'Multi-Account');
+		fs.mkdirSync(linkedRepo, {recursive: true});
+		fs.writeFileSync(path.join(root, 'linked', '.git'), 'gitdir: C:/fake/worktrees/x\n', 'utf8');
+		const canonRepo = path.join(root, 'canon', 'Multi-Account');
+		fs.mkdirSync(path.join(root, 'canon', '.git'), {recursive: true});
+		fs.mkdirSync(canonRepo, {recursive: true});
+		const directRes = cp.spawnSync(pwshExe, ['-NoProfile', '-File', wtCopy], {encoding: 'utf8', timeout: 15000, windowsHide: true});
+		assert.notEqual(directRes.status, 0);
+		assert.match(directRes.stderr + directRes.stdout, /worktree/i);
+		const checkRoot = target => cp.spawnSync(pwshExe, [
+			'-NoProfile',
+			'-Command',
+			`. '${installScript.replaceAll("'", "''")}'; Assert-CanonicalInstallRoot -ScriptRoot '${target.replaceAll("'", "''")}'`
+		], {encoding: 'utf8', timeout: 15000, windowsHide: true});
+		const badLinked = checkRoot(linkedRepo);
+		assert.notEqual(badLinked.status, 0);
+		assert.match(badLinked.stderr + badLinked.stdout, /worktree/i);
+		const okCanon = checkRoot(canonRepo);
+		assert.equal(okCanon.status, 0, okCanon.stderr || okCanon.stdout);
+	}
+	finally {
+		fs.rmSync(root, {recursive: true, force: true});
+	}
+});

@@ -6,7 +6,8 @@ const os = require('node:os');
 const path = require('node:path');
 const test = require('node:test');
 // 2026-12-12 "Add Harness lifecycle hook plugin and unified A0.O/A6.O plugin installation": https://github.com/dmitry-ai/opencode-addons/issues/13
-const {activateExistingWindow, childEnvironment, launch, prepareById, prepareProfile, spawnOptions} = require('./launcher');
+// 2026-12-12 "Harden OpenCode installer worktree safety and lifecycle hook activation": https://github.com/dmitry-ai/opencode-addons/issues/14
+const {activateExistingWindow, assertSafePrepareTarget, childEnvironment, launch, prepareById, prepareProfile, spawnOptions} = require('./launcher');
 const {readProfiles, resolveProfilePaths} = require('./profiles');
 test('profiles.json resolves A0 and A6 with OpenCode-A6 isolation paths', () => {
 	const roaming = path.join(os.tmpdir(), 'oc-test-roaming');
@@ -234,5 +235,28 @@ test('childEnvironment sets OPENCODE_INSTANCE and launch/prepareById accept A0.O
 	}
 	finally {
 		fs.rmSync(tempRoot, {recursive: true, force: true});
+	}
+});
+// 2026-12-12 "Harden OpenCode installer worktree safety and lifecycle hook activation": https://github.com/dmitry-ai/opencode-addons/issues/14
+test('assertSafePrepareTarget blocks live host profile roots from worktrees and linked .git files while allowing temp and canonical roots', () => {
+	const root = fs.mkdtempSync(path.join(os.tmpdir(), 'oc-guard-js-'));
+	try {
+		const linkedDir = path.join(root, 'linked', 'Multi-Account');
+		fs.mkdirSync(linkedDir, {recursive: true});
+		fs.writeFileSync(path.join(root, 'linked', '.git'), 'gitdir: C:/fake/worktrees/x\n', 'utf8');
+		const canonDir = path.join(root, 'canon', 'Multi-Account');
+		fs.mkdirSync(path.join(root, 'canon', '.git'), {recursive: true});
+		fs.mkdirSync(canonDir, {recursive: true});
+		const wtScript = path.join('C:', 'repo', '\ua616', 'data', 'worktrees', 'oc-14', 'Multi-Account');
+		const tmpSub = path.join(os.tmpdir(), 'oc-unit-1');
+		assert.throws(() => assertSafePrepareTarget({configDir: 'C:\\Users\\alice\\.config\\opencode', id: 'A0'}, wtScript), /worktree/i);
+		assert.throws(() => assertSafePrepareTarget({configDir: 'C:\\Users\\alice\\.config\\opencode', id: 'A0'}, linkedDir), /worktree/i);
+		assert.throws(() => assertSafePrepareTarget({configDir: path.join(tmpSub, 'cfg'), homeDir: path.join(tmpSub, 'home'), id: 'A6', profileRoot: 'C:\\Users\\alice\\AppData\\Roaming\\OpenCode-A6', xdgConfigHome: path.join(tmpSub, 'xdg')}, wtScript), /worktree/i);
+		assert.throws(() => assertSafePrepareTarget({configDir: path.join(tmpSub, 'cfg'), homeDir: 'C:\\Users\\alice\\AppData\\Roaming\\OpenCode-A6\\home', id: 'A6', profileRoot: path.join(tmpSub, 'root'), xdgConfigHome: path.join(tmpSub, 'xdg')}, linkedDir), /worktree/i);
+		assert.doesNotThrow(() => assertSafePrepareTarget({configDir: path.join(tmpSub, 'cfg'), homeDir: path.join(tmpSub, 'home'), id: 'A6', profileRoot: path.join(tmpSub, 'root'), xdgConfigHome: path.join(tmpSub, 'xdg')}, linkedDir));
+		assert.doesNotThrow(() => assertSafePrepareTarget({configDir: 'C:\\Users\\alice\\.config\\opencode', id: 'A0'}, canonDir));
+	}
+	finally {
+		fs.rmSync(root, {recursive: true, force: true});
 	}
 });

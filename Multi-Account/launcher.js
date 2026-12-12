@@ -1,0 +1,175 @@
+// 2026-12-12 Dmitrii Fediuk https://github.com/dmitrii-fediuk
+const cp = require('node:child_process');
+const fs = require('node:fs');
+const path = require('node:path');
+const {readProfiles} = require('./profiles');
+// 2026-12-12 "Implement Multi-Account support for OpenCode profile A6": https://github.com/dmitry-ai/opencode-addons/issues/2
+/**
+ * @used-by {@link import('./launcher.js')}
+ * @used-by {@link launch}
+ * @uses Multi-Account/WindowIdentity.cs
+ */
+const brandProfileWindow = ({pid, profile}) => {
+	const helper = path.join(__dirname, 'WindowIdentity.exe');
+	const iconPath = path.join(__dirname, `${profile.shortcutName}.ico`);
+	const launchVbs = path.join(__dirname, 'launch.vbs');
+	if ('A0' !== profile.id && fs.existsSync(helper) && fs.existsSync(iconPath)) {
+		const wscript = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'wscript.exe');
+		const relaunch = `"${wscript}" "${launchVbs}" ${profile.id}`;
+		const child = cp.spawn(helper, [
+			'--pid', String(pid),
+			'--id', profile.id,
+			'--icon', iconPath,
+			'--relaunch', relaunch
+		], {
+			cwd: __dirname,
+			detached: true,
+			stdio: 'ignore',
+			windowsHide: true
+		});
+		child.unref();
+	}
+};
+/**
+ * @used-by {@link import('./launcher.js')}
+ * @used-by {@link import('./launcher.test.js')}
+ * @used-by {@link spawnOptions}
+ */
+const childEnvironment = (profile, original = process.env) => {
+	const realHome = original.OPENCODE_ORIGINAL_USERPROFILE || original.USERPROFILE || '';
+	const r = {...original};
+	for (const key of Object.keys(r)) {
+		if (/^(USERPROFILE|ELECTRON_RUN_AS_NODE|NODE_OPTIONS|OPENCODE_DESKTOP_TEST_ROOT)$/i.test(key)) {
+			delete r[key];
+		}
+	}
+	if ('A0' === profile.id) {
+		r.USERPROFILE = realHome;
+	}
+	else {
+		r.OPENCODE_DESKTOP_TEST_ROOT = profile.profileRoot;
+		r.USERPROFILE = profile.homeDir;
+	}
+	r.OPENCODE_ORIGINAL_USERPROFILE = realHome;
+	r.OPENCODE_ACCOUNT = profile.id;
+	return r;
+};
+/**
+ * @used-by {@link import('./launcher.js')}
+ * @used-by {@link prepareProfile}
+ */
+const ensureServicePort = (configDir, port) => {
+	if (Number.isInteger(port) && 0 < port && 65536 > port) {
+		const serviceFile = path.join(configDir, 'service.json');
+		let current = {};
+		if (fs.existsSync(serviceFile)) {
+			try {
+				const parsed = JSON.parse(fs.readFileSync(serviceFile, 'utf8').replace(/^\uFEFF/, ''));
+				if (parsed && 'object' === typeof parsed && !Array.isArray(parsed)) {
+					current = parsed;
+				}
+			}
+			catch {}
+		}
+		if (current.port !== port) {
+			fs.writeFileSync(serviceFile, JSON.stringify({...current, port}, null, '\t') + '\n', 'utf8');
+		}
+	}
+};
+/**
+ * @used-by {@link import('./launcher.js')}
+ * @used-by {@link prepareProfile}
+ */
+const ensureSkillsJunction = (targetDir, sourceDir) => {
+	if (sourceDir && fs.existsSync(sourceDir)) {
+		const stat = fs.lstatSync(targetDir, {throwIfNoEntry: false});
+		if (!stat) {
+			fs.symlinkSync(sourceDir, targetDir, 'junction');
+		}
+		else if (stat.isSymbolicLink()) {
+			const current = fs.realpathSync(targetDir);
+			const wanted = fs.realpathSync(sourceDir);
+			if (current.toLowerCase() !== wanted.toLowerCase()) {
+				fs.rmSync(targetDir, {recursive: true, force: true});
+				fs.symlinkSync(sourceDir, targetDir, 'junction');
+			}
+		}
+	}
+};
+/**
+ * @used-by Multi-Account/launch.vbs
+ * @used-by {@link import('./launcher.js')}
+ * @used-by {@link import('./launcher.test.js')}
+ */
+const launch = async (id, extraArgs = [], options = {}) => {
+	const profiles = readProfiles({
+		filename: options.profilesFile,
+		roaming: options.roaming
+	});
+	const profile = profiles.find(item => item.id === id);
+	if (!profile) {
+		throw Error('Unknown profile: ' + id);
+	}
+	if (false === profile.enabled) {
+		throw Error('Profile ' + id + ' is disabled');
+	}
+	const cleanArgs = Array.isArray(extraArgs) ? extraArgs.filter(arg => 'string' === typeof arg && arg.length) : [];
+	prepareProfile(profile);
+	const executable = options.executable || path.join(process.env.LOCALAPPDATA || '', 'Programs', 'ai.opencode.desktop', 'OpenCode.exe');
+	if (!fs.existsSync(executable)) {
+		throw Error('OpenCode is not installed at ' + executable);
+	}
+	const spawnFn = options.spawn || cp.spawn;
+	const child = spawnFn(executable, cleanArgs, spawnOptions(executable, profile, options.env));
+	child.unref?.();
+	const brandFn = options.brandWindow || brandProfileWindow;
+	brandFn({pid: child.pid, profile});
+	const r = {
+		id: profile.id,
+		pid: child.pid,
+		profileRoot: profile.profileRoot,
+		homeDir: profile.homeDir,
+		executable
+	};
+	return r;
+};
+/**
+ * @used-by {@link import('./launcher.js')}
+ * @used-by {@link import('./launcher.test.js')}
+ * @used-by {@link launch}
+ */
+const prepareProfile = profile => {
+	if ('A0' !== profile.id) {
+		for (const dir of ['data', 'config', 'cache', 'state', 'desktop', 'session', 'documents']) {
+			fs.mkdirSync(path.join(profile.profileRoot, dir), {recursive: true});
+		}
+		fs.mkdirSync(path.join(profile.homeDir, '.local', 'state', 'opencode'), {recursive: true});
+		for (const homeSub of [path.join('AppData', 'Roaming'), path.join('AppData', 'Local'), 'Documents']) {
+			fs.mkdirSync(path.join(profile.homeDir, homeSub), {recursive: true});
+		}
+		const opencodeConfigDir = path.join(profile.xdgConfigHome, 'opencode');
+		fs.mkdirSync(opencodeConfigDir, {recursive: true});
+		ensureServicePort(opencodeConfigDir, profile.servicePort);
+		ensureSkillsJunction(path.join(opencodeConfigDir, 'skills'), profile.skillsRoot);
+	}
+};
+/**
+ * @used-by {@link import('./launcher.js')}
+ * @used-by {@link import('./launcher.test.js')}
+ * @used-by {@link launch}
+ */
+const spawnOptions = (executable, profile, original = process.env) => ({
+	cwd: path.dirname(executable),
+	detached: true,
+	env: childEnvironment(profile, original),
+	stdio: 'ignore',
+	windowsHide: false
+});
+if (module === require.main) {
+	const targetProfile = process.argv[2];
+	(targetProfile ? launch(targetProfile, process.argv.slice(3)) : Promise.reject(Error('Profile ID argument is required'))).catch(error => {
+		console.error(error.message);
+		process.exitCode = 1;
+	});
+}
+module.exports = {brandProfileWindow, childEnvironment, ensureServicePort, ensureSkillsJunction, launch, prepareProfile, spawnOptions};

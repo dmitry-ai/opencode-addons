@@ -1,0 +1,19 @@
+{
+	"schemaVersion": 1
+	,"skillsRoot": "C:/work/research/provision/code/AI/harness/Ⰿ/≻/♕/⛯/skills"
+	,"profiles": [
+		{
+			"id": "A0"
+			,"shortcutName": "A0.O"
+			,"userData": null
+		}
+		,{
+			"id": "A6"
+			,"shortcutName": "A6.O"
+			,"userData": "OpenCode-A6"
+			,"email": "admin6@mage2.pro"
+			,"chromeShortcut": "6"
+			,"servicePort": 28906
+		}
+	]
+}

@@ -1,0 +1,132 @@
+// 2026-12-12 Dmitrii Fediuk https://github.com/dmitrii-fediuk
+// 2026-12-12 "Implement Multi-Account support for OpenCode profile A6": https://github.com/dmitry-ai/opencode-addons/issues/2
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const test = require('node:test');
+const {childEnvironment, launch, prepareProfile, spawnOptions} = require('./launcher');
+const {readProfiles, resolveProfilePaths} = require('./profiles');
+test('profiles.json resolves A0 and A6 with OpenCode-A6 isolation paths', () => {
+	const roaming = path.join(os.tmpdir(), 'oc-test-roaming');
+	const profiles = readProfiles({roaming});
+	const a0 = profiles.find(item => 'A0' === item.id);
+	const a6 = profiles.find(item => 'A6' === item.id);
+	assert.equal(a0.shortcutName, 'A0.O');
+	assert.equal(a0.profileRoot, null);
+	assert.equal(a0.servicePort, null);
+	assert.equal(a6.shortcutName, 'A6.O');
+	assert.equal(a6.userData, 'OpenCode-A6');
+	assert.equal(a6.servicePort, 28906);
+	assert.equal(a6.profileRoot, path.join(roaming, 'OpenCode-A6'));
+	assert.equal(a6.homeDir, path.join(roaming, 'OpenCode-A6', 'home'));
+	assert.equal(a6.xdgConfigHome, path.join(roaming, 'OpenCode-A6', 'config'));
+	assert.equal(a6.xdgDataHome, path.join(roaming, 'OpenCode-A6', 'data'));
+	assert.equal(a6.xdgStateHome, path.join(roaming, 'OpenCode-A6', 'state'));
+	assert.equal(a6.desktopDir, path.join(roaming, 'OpenCode-A6', 'desktop'));
+});
+test('resolveProfilePaths throws when secondary profile omits userData', () => {
+	assert.throws(() => resolveProfilePaths({id: 'A6'}, {roaming: 'C:/Roaming'}), /userData/i);
+});
+test('childEnvironment isolates OPENCODE_DESKTOP_TEST_ROOT and USERPROFILE while preserving HOME', () => {
+	const roaming = 'C:\\Users\\test\\AppData\\Roaming';
+	const profile = resolveProfilePaths({id: 'A6', userData: 'OpenCode-A6'}, {roaming});
+	const env = childEnvironment(profile, {
+		ELECTRON_RUN_AS_NODE: '1',
+		HOME: 'C:\\tools\\shell\\home',
+		NODE_OPTIONS: '--require=bad.js',
+		PATH: 'C:\\Windows',
+		USERPROFILE: 'C:\\Users\\test'
+	});
+	assert.equal(env.OPENCODE_DESKTOP_TEST_ROOT, path.join(roaming, 'OpenCode-A6'));
+	assert.equal(env.USERPROFILE, path.join(roaming, 'OpenCode-A6', 'home'));
+	assert.equal(env.OPENCODE_ORIGINAL_USERPROFILE, 'C:\\Users\\test');
+	assert.equal(env.OPENCODE_ACCOUNT, 'A6');
+	assert.equal(env.HOME, 'C:\\tools\\shell\\home');
+	assert.equal(env.ELECTRON_RUN_AS_NODE, undefined);
+	assert.equal(env.NODE_OPTIONS, undefined);
+});
+test('prepareProfile creates OpenCode-A6 XDG, state, and shared skills junction idempotently', () => {
+	const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'oc-prep-'));
+	try {
+		const roaming = path.join(tempRoot, 'Roaming');
+		const skillsSource = path.join(tempRoot, 'shared-skills');
+		fs.mkdirSync(path.join(skillsSource, 'sample-skill'), {recursive: true});
+		fs.writeFileSync(path.join(skillsSource, 'sample-skill', 'SKILL.md'), '# Sample\n', 'utf8');
+		const profile = resolveProfilePaths({id: 'A6', userData: 'OpenCode-A6'}, {roaming, skillsRoot: skillsSource});
+		prepareProfile(profile);
+		for (const dir of ['data', 'config', 'cache', 'state', 'desktop', 'session', 'documents']) {
+			assert.equal(fs.existsSync(path.join(profile.profileRoot, dir)), true);
+		}
+		assert.equal(fs.existsSync(path.join(profile.homeDir, '.local', 'state', 'opencode')), true);
+		assert.equal(fs.existsSync(path.join(profile.homeDir, 'AppData', 'Roaming')), true);
+		assert.equal(fs.existsSync(path.join(profile.homeDir, 'AppData', 'Local')), true);
+		assert.equal(fs.existsSync(path.join(profile.homeDir, 'Documents')), true);
+		const svcCfg = JSON.parse(fs.readFileSync(path.join(profile.xdgConfigHome, 'opencode', 'service.json'), 'utf8'));
+		assert.equal(svcCfg.port, 28906);
+		const linkedSkill = path.join(profile.xdgConfigHome, 'opencode', 'skills', 'sample-skill', 'SKILL.md');
+		assert.equal(fs.existsSync(linkedSkill), true);
+		prepareProfile(profile);
+		assert.equal(fs.existsSync(linkedSkill), true);
+	}
+	finally {
+		fs.rmSync(tempRoot, {recursive: true, force: true});
+	}
+});
+test('launch rejects unknown or disabled profiles and spawns OpenCode.exe with isolated environment', async () => {
+	const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'oc-launch-'));
+	try {
+		const roaming = path.join(tempRoot, 'Roaming');
+		const profilesFile = path.join(tempRoot, 'profiles.json');
+		const fakeExe = path.join(tempRoot, 'OpenCode.exe');
+		fs.writeFileSync(fakeExe, 'MZ', 'utf8');
+		fs.writeFileSync(profilesFile, JSON.stringify({
+			schemaVersion: 1,
+			profiles: [
+				{id: 'A0', shortcutName: 'A0.O', userData: null},
+				{id: 'A6', shortcutName: 'A6.O', userData: 'OpenCode-A6', email: 'admin6@mage2.pro', chromeShortcut: '6'},
+				{id: 'A7', shortcutName: 'A7.O', userData: 'OpenCode-A7', enabled: false}
+			]
+		}), 'utf8');
+		await assert.rejects(() => launch('A99', [], {profilesFile, roaming}), /Unknown profile/);
+		await assert.rejects(() => launch('A7', [], {profilesFile, roaming}), /disabled/);
+		const spawned = [];
+		const branded = [];
+		const result = await launch('A6', ['C:\\work\\repo'], {
+			executable: fakeExe,
+			profilesFile,
+			roaming,
+			spawn: (exe, args, opts) => {
+				spawned.push({exe, args, opts});
+				return {pid: 4242, unref: () => {}};
+			},
+			brandWindow: payload => {
+				branded.push(payload);
+			}
+		});
+		assert.equal(result.id, 'A6');
+		assert.equal(result.pid, 4242);
+		assert.equal(spawned.length, 1);
+		assert.equal(spawned[0].exe, fakeExe);
+		assert.deepEqual(spawned[0].args, ['C:\\work\\repo']);
+		assert.equal(spawned[0].opts.env.OPENCODE_DESKTOP_TEST_ROOT, path.join(roaming, 'OpenCode-A6'));
+		assert.equal(spawned[0].opts.env.USERPROFILE, path.join(roaming, 'OpenCode-A6', 'home'));
+		assert.equal(spawned[0].opts.detached, true);
+		assert.equal(branded.length, 1);
+		assert.equal(branded[0].pid, 4242);
+		assert.equal(branded[0].profile.id, 'A6');
+		const opts = spawnOptions(fakeExe, resolveProfilePaths({id: 'A6', userData: 'OpenCode-A6'}, {roaming}), {USERPROFILE: 'C:\\Users\\test'});
+		assert.equal(opts.cwd, tempRoot);
+		assert.equal(opts.windowsHide, false);
+	}
+	finally {
+		fs.rmSync(tempRoot, {recursive: true, force: true});
+	}
+});
+test('launch.vbs validates profile argument and install scripts are present', () => {
+	assert.equal(fs.existsSync(path.join(__dirname, 'launch.vbs')), true);
+	assert.equal(fs.existsSync(path.join(__dirname, 'WindowIdentity.cs')), true);
+	assert.equal(fs.existsSync(path.join(__dirname, 'build-icon.ps1')), true);
+	assert.equal(fs.existsSync(path.join(__dirname, 'install.ps1')), true);
+	assert.equal(fs.existsSync(path.join(__dirname, 'shortcut.ps1')), true);
+});

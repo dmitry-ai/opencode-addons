@@ -1,9 +1,11 @@
 // 2026-12-12 Dmitrii Fediuk https://github.com/dmitrii-fediuk
 const fs = require('node:fs');
 const path = require('node:path');
+const {resolveTemplate} = require('./harness-paths');
 const configFile = path.join(__dirname, 'profiles.json');
 // 2026-12-12 "Implement Multi-Account support for OpenCode profile A6": https://github.com/dmitry-ai/opencode-addons/issues/2
 /**
+ * @used-by {@link import('./harness-paths.test.js')}
  * @used-by {@link import('./launcher.js').launch}
  * @used-by {@link import('./launcher.js')}
  * @used-by {@link import('./launcher.test.js')}
@@ -16,9 +18,11 @@ const readProfiles = (options = {}) => {
 	if (!config || !Array.isArray(config.profiles)) {
 		throw Error('Invalid OpenCode profiles configuration: ' + filename);
 	}
+	// 2026-12-12 "Resolve skillsRoot from the Harness path registry template": https://github.com/dmitry-ai/opencode-addons/issues/4
+	const skillsRoot = resolveTemplate(options.skillsRoot || config.skillsRoot, {env: options.env});
 	return config.profiles.map(entry => resolveProfilePaths(entry, {
 		roaming: options.roaming,
-		skillsRoot: options.skillsRoot || config.skillsRoot
+		skillsRoot
 	}));
 };
 /**

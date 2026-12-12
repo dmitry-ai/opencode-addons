@@ -1,6 +1,6 @@
 {
 	"schemaVersion": 1
-	,"skillsRoot": "C:/work/research/provision/code/AI/harness/Ⰿ/≻/♕/⛯/skills"
+	,"skillsRoot": "${HARNESS_SKILLS_DIR}"
 	,"profiles": [
 		{
 			"id": "A0"

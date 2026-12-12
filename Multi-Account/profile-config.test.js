@@ -66,18 +66,65 @@ test('ensureInstructions creates the config and keeps foreign entries, foreign k
 		assert.equal(fs.readFileSync(configFile, 'utf8'), before);
 	});
 });
-test('ensureInstructions skips unparseable configs and empty rule lists without touching files', () => {
+// 2026-12-12 "Support comment-preserving JSONC updates in profile-config.js": https://github.com/dmitry-ai/opencode-addons/issues/11
+test('ensureInstructions preserves JSONC comments, trailing commas, and string URLs when inserting or updating instructions', () => {
+	withTemp(root => {
+		const rules = writeRules(root);
+		const rulesRoot = rules.replaceAll('\\', '/');
+		const files = listAlwaysOnRules(rules);
+		const configDir = path.join(root, 'config');
+		fs.mkdirSync(configDir);
+		const configFile = path.join(configDir, 'opencode.jsonc');
+		const commented = '{\n\t// keep my header comment\n\t"$schema": "https://opencode.ai/config.json",\n\t/* block comment with "quotes" and // slashes */\n\t"agents": {\n\t\t"title": {\n\t\t\t"model": "google-ai-plan/gemini-4-hydrogen#low", // inline comment\n\t\t},\n\t},\n}\n';
+		fs.writeFileSync(configFile, commented, 'utf8');
+		assert.equal(ensureInstructions(configDir, files, rules), 'updated');
+		const inserted = fs.readFileSync(configFile, 'utf8');
+		assert.equal(inserted.includes('// keep my header comment'), true);
+		assert.equal(inserted.includes('/* block comment with "quotes" and // slashes */'), true);
+		assert.equal(inserted.includes('"$schema": "https://opencode.ai/config.json"'), true);
+		assert.equal(inserted.includes('// inline comment'), true);
+		assert.equal(ensureInstructions(configDir, files, rules), 'unchanged');
+		assert.equal(fs.readFileSync(configFile, 'utf8'), inserted);
+		const withStale = '{\n\t// top note\n\t"model": "google-ai-plan/gemini-4-neon",\n\t/* instructions note */\n\t"instructions": [\n\t\t"https://example.com/a//b/*c*/",\n\t\t"' + rulesRoot + '/stale.md",\n\t],\n\t// footer note\n}\n';
+		fs.writeFileSync(configFile, withStale, 'utf8');
+		assert.equal(ensureInstructions(configDir, files, rules), 'updated');
+		const replaced = fs.readFileSync(configFile, 'utf8');
+		assert.equal(replaced.includes('// top note'), true);
+		assert.equal(replaced.includes('/* instructions note */'), true);
+		assert.equal(replaced.includes('// footer note'), true);
+		assert.equal(replaced.includes('https://example.com/a//b/*c*/'), true);
+		assert.equal(replaced.includes('stale.md'), false);
+		assert.equal(replaced.includes('00-scope.md'), true);
+		assert.equal(ensureInstructions(configDir, files, rules), 'unchanged');
+		const emptyCommented = '{\n\t// empty config with escaped quote note\n}\n';
+		fs.writeFileSync(configFile, emptyCommented, 'utf8');
+		assert.equal(ensureInstructions(configDir, files, rules), 'updated');
+		const filled = fs.readFileSync(configFile, 'utf8');
+		assert.equal(filled.includes('// empty config with escaped quote note'), true);
+		assert.equal(filled.includes('\n\n'), false);
+		assert.equal(ensureInstructions(configDir, files, rules), 'unchanged');
+		const escapedUrl = '{\n\t"note": "keep \\"// not comment\\" and /* literal */"\n}\n';
+		fs.writeFileSync(configFile, escapedUrl, 'utf8');
+		assert.equal(ensureInstructions(configDir, files, rules), 'updated');
+		assert.equal(fs.readFileSync(configFile, 'utf8').includes('"keep \\"// not comment\\" and /* literal */"'), true);
+		assert.equal(ensureInstructions(path.join(root, 'other'), [], rules), 'skipped');
+		assert.equal(fs.existsSync(path.join(root, 'other')), false);
+	});
+});
+test('ensureInstructions throws on genuinely invalid JSONC syntax or non-object roots without modifying files', () => {
 	withTemp(root => {
 		const rules = writeRules(root);
 		const files = listAlwaysOnRules(rules);
 		const configDir = path.join(root, 'config');
 		fs.mkdirSync(configDir);
 		const configFile = path.join(configDir, 'opencode.jsonc');
-		fs.writeFileSync(configFile, '{\n  // keep my comment\n  "model": "x"\n}\n', 'utf8');
-		assert.equal(ensureInstructions(configDir, files, rules), 'skipped');
-		assert.equal(fs.readFileSync(configFile, 'utf8'), '{\n  // keep my comment\n  "model": "x"\n}\n');
-		assert.equal(ensureInstructions(path.join(root, 'other'), [], rules), 'skipped');
-		assert.equal(fs.existsSync(path.join(root, 'other')), false);
+		fs.writeFileSync(configFile, '{\n  "model": "x"\n  "broken": true\n}\n', 'utf8');
+		assert.throws(() => ensureInstructions(configDir, files, rules), /Invalid OpenCode config/i);
+		assert.equal(fs.readFileSync(configFile, 'utf8'), '{\n  "model": "x"\n  "broken": true\n}\n');
+		fs.writeFileSync(configFile, '["not", "an", "object"]\n', 'utf8');
+		assert.throws(() => ensureInstructions(configDir, files, rules), /Invalid OpenCode config/i);
+		fs.writeFileSync(configFile, '{ /* unterminated', 'utf8');
+		assert.throws(() => ensureInstructions(configDir, files, rules), /Invalid OpenCode config/i);
 	});
 });
 test('ensureInstructions updates an existing opencode.json when no opencode.jsonc exists', () => {

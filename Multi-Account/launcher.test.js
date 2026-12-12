@@ -5,7 +5,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const test = require('node:test');
-const {childEnvironment, launch, prepareProfile, spawnOptions} = require('./launcher');
+const {activateExistingWindow, childEnvironment, launch, prepareProfile, spawnOptions} = require('./launcher');
 const {readProfiles, resolveProfilePaths} = require('./profiles');
 test('profiles.json resolves A0 and A6 with OpenCode-A6 isolation paths', () => {
 	const roaming = path.join(os.tmpdir(), 'oc-test-roaming');
@@ -129,4 +129,70 @@ test('launch.vbs validates profile argument and install scripts are present', ()
 	assert.equal(fs.existsSync(path.join(__dirname, 'build-icon.ps1')), true);
 	assert.equal(fs.existsSync(path.join(__dirname, 'install.ps1')), true);
 	assert.equal(fs.existsSync(path.join(__dirname, 'shortcut.ps1')), true);
+});
+// 2026-12-12 "Activate an open profile window instead of spawning a second OpenCode process": https://github.com/dmitry-ai/opencode-addons/issues/7
+test('activateExistingWindow reports success only for helper status 0 and an existing helper', () => {
+	const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'oc-activate-'));
+	try {
+		const helper = path.join(tempRoot, 'WindowIdentity.exe');
+		const profile = {id: 'A6'};
+		const calls = [];
+		const spawnSync = status => (exe, args, opts) => {
+			calls.push({args, exe, opts});
+			return {status};
+		};
+		assert.equal(activateExistingWindow({helper, profile, spawnSync: spawnSync(0)}), false);
+		fs.writeFileSync(helper, 'MZ', 'utf8');
+		assert.equal(activateExistingWindow({helper, profile, spawnSync: spawnSync(0)}), true);
+		assert.equal(activateExistingWindow({helper, profile, spawnSync: spawnSync(3)}), false);
+		assert.equal(activateExistingWindow({helper, profile, spawnSync: spawnSync(1)}), false);
+		assert.equal(activateExistingWindow({helper, profile, spawnSync: () => ({error: Error('boom'), status: null})}), false);
+		assert.deepEqual(calls[0].args, ['--activate', 'A6']);
+		assert.equal(calls[0].exe, helper);
+		assert.equal(calls[0].opts.windowsHide, true);
+	}
+	finally {
+		fs.rmSync(tempRoot, {recursive: true, force: true});
+	}
+});
+test('launch activates an existing secondary window without spawning and never activates A0', async () => {
+	const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'oc-launch-activate-'));
+	try {
+		const roaming = path.join(tempRoot, 'Roaming');
+		const profilesFile = path.join(tempRoot, 'profiles.json');
+		const fakeExe = path.join(tempRoot, 'OpenCode.exe');
+		fs.writeFileSync(fakeExe, 'MZ', 'utf8');
+		fs.writeFileSync(profilesFile, JSON.stringify({schemaVersion: 1, profiles: [{id: 'A0'}, {id: 'A6', userData: 'OpenCode-A6'}]}), 'utf8');
+		const spawned = [];
+		const activated = [];
+		const options = reuse => ({
+			activate: ({profile}) => {
+				activated.push(profile.id);
+				return reuse;
+			},
+			brandWindow: () => spawned.push('brand'),
+			executable: fakeExe,
+			home: path.join(tempRoot, 'home'),
+			profilesFile,
+			roaming,
+			spawn: () => {
+				spawned.push('spawn');
+				return {pid: 1, unref: () => {}};
+			}
+		});
+		const reused = await launch('A6', [], options(true));
+		assert.equal(reused.activated, true);
+		assert.equal(reused.id, 'A6');
+		assert.deepEqual(spawned, []);
+		await launch('A6', [], options(false));
+		assert.deepEqual(spawned, ['spawn', 'brand']);
+		spawned.length = 0;
+		activated.length = 0;
+		await launch('A0', [], options(true));
+		assert.deepEqual(activated, []);
+		assert.deepEqual(spawned, ['spawn', 'brand']);
+	}
+	finally {
+		fs.rmSync(tempRoot, {recursive: true, force: true});
+	}
 });

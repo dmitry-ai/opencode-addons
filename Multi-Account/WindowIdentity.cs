@@ -51,6 +51,10 @@ public class WindowIdentity {
 	private static extern bool DestroyIcon(IntPtr icon);
 	[DllImport("user32.dll", SetLastError = true)]
 	private static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int X, int Y, int cx, int cy, uint uFlags);
+	[DllImport("user32.dll")]
+	private static extern bool SetForegroundWindow(IntPtr hWnd);
+	[DllImport("user32.dll")]
+	private static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
 	[DllImport("shell32.dll", SetLastError = true)]
 	private static extern int SHGetPropertyStoreForWindow(IntPtr hwnd, ref Guid riid, out IPropertyStore ppv);
 	[DllImport("ole32.dll")]
@@ -99,11 +103,33 @@ public class WindowIdentity {
 	private const uint SWP_NOZORDER = 0x0004;
 	private const uint SWP_NOACTIVATE = 0x0010;
 	private const uint SWP_FRAMECHANGED = 0x0020;
+	private const int SW_RESTORE = 9;
 	private const uint DESKTOP_ACCESS = 0x00C1;
 	private static readonly PROPERTYKEY AppIdKey = new PROPERTYKEY(new Guid("9F4C2855-9F79-4B39-A8D0-E1D42DE1D5F3"), 5);
 	private static readonly PROPERTYKEY RelaunchCommandKey = new PROPERTYKEY(new Guid("9F4C2855-9F79-4B39-A8D0-E1D42DE1D5F3"), 2);
 	private static readonly PROPERTYKEY RelaunchIconKey = new PROPERTYKEY(new Guid("9F4C2855-9F79-4B39-A8D0-E1D42DE1D5F3"), 3);
 	private static readonly PROPERTYKEY RelaunchNameKey = new PROPERTYKEY(new Guid("9F4C2855-9F79-4B39-A8D0-E1D42DE1D5F3"), 4);
+	// 2026-12-12 "Activate an open profile window instead of spawning a second OpenCode process": https://github.com/dmitry-ai/opencode-addons/issues/7
+	private static int Activate(string profileId) {
+		int r = 3;
+		IntPtr desktop = OpenDesktop("Default", 0, false, DESKTOP_ACCESS);
+		if (IntPtr.Zero != desktop) {
+			try {
+				IntPtr window = FindWindowByAppUserModelId(desktop, "Anomaly.OpenCode." + profileId);
+				if (IntPtr.Zero != window) {
+					if (IsIconic(window)) {
+						ShowWindow(window, SW_RESTORE);
+					}
+					SetForegroundWindow(window);
+					r = 0;
+				}
+			}
+			finally {
+				CloseDesktop(desktop);
+			}
+		}
+		return r;
+	}
 	private static void ApplyWindowProperties(IntPtr window, IntPtr big, IntPtr small, string appId, string iconPath, string relaunch, string displayName, string prefix) {
 		IPropertyStore store = null;
 		try {
@@ -137,6 +163,19 @@ public class WindowIdentity {
 		if (0 < current.Length && !current.StartsWith(prefix, StringComparison.Ordinal)) {
 			SetWindowText(window, prefix + current);
 		}
+	}
+	// 2026-12-12 "Activate an open profile window instead of spawning a second OpenCode process": https://github.com/dmitry-ai/opencode-addons/issues/7
+	private static IntPtr FindWindowByAppUserModelId(IntPtr desktop, string appId) {
+		IntPtr found = IntPtr.Zero;
+		EnumWindowsProc callback = (window, data) => {
+			if (IsTopLevelAppWindow(window) && string.Equals(appId, ReadWindowAppId(window), StringComparison.OrdinalIgnoreCase)) {
+				found = window;
+				return false;
+			}
+			return true;
+		};
+		EnumDesktopWindows(desktop, callback, IntPtr.Zero);
+		return found;
 	}
 	private static int FindProcessByAppUserModelId(IntPtr desktop, string appId) {
 		int foundPid = 0;
@@ -187,6 +226,9 @@ public class WindowIdentity {
 	}
 	[STAThread]
 	public static int Main(string[] args) {
+		if (2 == args.Length && "--activate" == args[0]) {
+			return Activate(args[1]);
+		}
 		int r = 0;
 		int pid = 0;
 		string profileId = null;

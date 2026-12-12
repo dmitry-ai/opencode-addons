@@ -4,6 +4,20 @@ const fs = require('node:fs');
 const path = require('node:path');
 const {ensureInstructions, listAlwaysOnRules} = require('./profile-config');
 const {readProfiles} = require('./profiles');
+// 2026-12-12 "Activate an open profile window instead of spawning a second OpenCode process": https://github.com/dmitry-ai/opencode-addons/issues/7
+/**
+ * @used-by {@link import('./launcher.js')}
+ * @used-by {@link import('./launcher.test.js')}
+ * @used-by {@link launch}
+ * @uses Multi-Account/WindowIdentity.cs
+ */
+const activateExistingWindow = ({helper = path.join(__dirname, 'WindowIdentity.exe'), profile, spawnSync = cp.spawnSync}) => {
+	let r = false;
+	if (fs.existsSync(helper)) {
+		r = 0 === spawnSync(helper, ['--activate', profile.id], {timeout: 5000, windowsHide: true}).status;
+	}
+	return r;
+};
 // 2026-12-12 "Implement Multi-Account support for OpenCode profile A6": https://github.com/dmitry-ai/opencode-addons/issues/2
 /**
  * @used-by {@link import('./launcher.js')}
@@ -105,6 +119,7 @@ const ensureSkillsJunction = (targetDir, sourceDir) => {
 const launch = async (id, extraArgs = [], options = {}) => {
 	const profiles = readProfiles({
 		filename: options.profilesFile,
+		home: options.home,
 		roaming: options.roaming
 	});
 	const profile = profiles.find(item => item.id === id);
@@ -114,24 +129,29 @@ const launch = async (id, extraArgs = [], options = {}) => {
 	if (false === profile.enabled) {
 		throw Error('Profile ' + id + ' is disabled');
 	}
-	const cleanArgs = Array.isArray(extraArgs) ? extraArgs.filter(arg => 'string' === typeof arg && arg.length) : [];
-	prepareProfile(profile);
-	const executable = options.executable || path.join(process.env.LOCALAPPDATA || '', 'Programs', 'ai.opencode.desktop', 'OpenCode.exe');
-	if (!fs.existsSync(executable)) {
-		throw Error('OpenCode is not installed at ' + executable);
+	// 2026-12-12 "Activate an open profile window instead of spawning a second OpenCode process": https://github.com/dmitry-ai/opencode-addons/issues/7
+	const activated = 'A0' !== profile.id && (options.activate || activateExistingWindow)({profile});
+	let r = {activated: true, homeDir: profile.homeDir, id: profile.id, profileRoot: profile.profileRoot};
+	if (!activated) {
+		const cleanArgs = Array.isArray(extraArgs) ? extraArgs.filter(arg => 'string' === typeof arg && arg.length) : [];
+		prepareProfile(profile);
+		const executable = options.executable || path.join(process.env.LOCALAPPDATA || '', 'Programs', 'ai.opencode.desktop', 'OpenCode.exe');
+		if (!fs.existsSync(executable)) {
+			throw Error('OpenCode is not installed at ' + executable);
+		}
+		const spawnFn = options.spawn || cp.spawn;
+		const child = spawnFn(executable, cleanArgs, spawnOptions(executable, profile, options.env));
+		child.unref?.();
+		const brandFn = options.brandWindow || brandProfileWindow;
+		brandFn({pid: child.pid, profile});
+		r = {
+			id: profile.id,
+			pid: child.pid,
+			profileRoot: profile.profileRoot,
+			homeDir: profile.homeDir,
+			executable
+		};
 	}
-	const spawnFn = options.spawn || cp.spawn;
-	const child = spawnFn(executable, cleanArgs, spawnOptions(executable, profile, options.env));
-	child.unref?.();
-	const brandFn = options.brandWindow || brandProfileWindow;
-	brandFn({pid: child.pid, profile});
-	const r = {
-		id: profile.id,
-		pid: child.pid,
-		profileRoot: profile.profileRoot,
-		homeDir: profile.homeDir,
-		executable
-	};
 	return r;
 };
 // 2026-12-12 "Load Harness global rules and shared skills in every OpenCode profile": https://github.com/dmitry-ai/opencode-addons/issues/6
@@ -205,4 +225,4 @@ if (module === require.main) {
 		process.exitCode = 1;
 	});
 }
-module.exports = {brandProfileWindow, childEnvironment, ensureServicePort, ensureSkillsJunction, launch, prepareById, prepareProfile, spawnOptions};
+module.exports = {activateExistingWindow, brandProfileWindow, childEnvironment, ensureServicePort, ensureSkillsJunction, launch, prepareById, prepareProfile, spawnOptions};

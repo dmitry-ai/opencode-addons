@@ -28,6 +28,7 @@ const readProfiles = (options = {}) => {
 /**
  * @used-by {@link import('./launcher.test.js')}
  * @used-by {@link import('./profiles.js')}
+ * @used-by {@link import('./shell-env.test.js')}
  * @used-by {@link readProfiles}
  */
 const resolveProfilePaths = (entry, options = {}) => {

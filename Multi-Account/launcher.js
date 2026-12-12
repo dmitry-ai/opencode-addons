@@ -136,6 +136,7 @@ const launch = async (id, extraArgs = [], options = {}) => {
 /**
  * @used-by {@link import('./launcher.js')}
  * @used-by {@link import('./launcher.test.js')}
+ * @used-by {@link import('./shell-env.test.js')}
  * @used-by {@link launch}
  */
 const prepareProfile = profile => {
@@ -151,6 +152,10 @@ const prepareProfile = profile => {
 		fs.mkdirSync(opencodeConfigDir, {recursive: true});
 		ensureServicePort(opencodeConfigDir, profile.servicePort);
 		ensureSkillsJunction(path.join(opencodeConfigDir, 'skills'), profile.skillsRoot);
+		// 2026-12-12 "Restore the real USERPROFILE for OpenCode shell commands": https://github.com/dmitry-ai/opencode-addons/issues/5
+		const pluginsDir = path.join(opencodeConfigDir, 'plugins');
+		fs.mkdirSync(pluginsDir, {recursive: true});
+		ensureSkillsJunction(path.join(pluginsDir, 'harness-shell-env'), path.join(__dirname, 'plugins', 'harness-shell-env'));
 	}
 };
 /**

@@ -17,6 +17,20 @@ $wscriptPath = Join-Path $env:SystemRoot 'System32/wscript.exe'
 $launchScript = Join-Path $PSScriptRoot 'launch.vbs'
 $dash = [char]0x2014
 $config = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'profiles.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+# 2026-12-12 "Load Harness global rules and shared skills in every OpenCode profile": https://github.com/dmitry-ai/opencode-addons/issues/6
+$nodePath = 'C:\tools\nodejs\node.exe'
+if (-not (Test-Path -LiteralPath $nodePath)) {
+	$nodePath = 'node.exe'
+}
+foreach ($profile in $config.profiles) {
+	if ($false -eq $profile.enabled) {
+		continue
+	}
+	& $nodePath (Join-Path $PSScriptRoot 'launcher.js') '--prepare' $profile.id
+	if (0 -ne $LASTEXITCODE) {
+		throw "Profile preparation failed for $($profile.id) ($LASTEXITCODE)."
+	}
+}
 foreach ($profile in $config.profiles) {
 	if ('A0' -eq $profile.id -or $false -eq $profile.enabled) {
 		continue

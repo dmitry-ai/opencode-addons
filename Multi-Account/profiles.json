@@ -1,5 +1,6 @@
 {
 	"schemaVersion": 1
+	,"rulesRoot": "${HARNESS_RULES_DIR}"
 	,"skillsRoot": "${HARNESS_SKILLS_DIR}"
 	,"profiles": [
 		{

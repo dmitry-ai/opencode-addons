@@ -1,5 +1,6 @@
 // 2026-12-12 Dmitrii Fediuk https://github.com/dmitrii-fediuk
 const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
 const {resolveTemplate} = require('./harness-paths');
 const configFile = path.join(__dirname, 'profiles.json');
@@ -7,8 +8,10 @@ const configFile = path.join(__dirname, 'profiles.json');
 /**
  * @used-by {@link import('./harness-paths.test.js')}
  * @used-by {@link import('./launcher.js').launch}
+ * @used-by {@link import('./launcher.js').prepareById}
  * @used-by {@link import('./launcher.js')}
  * @used-by {@link import('./launcher.test.js')}
+ * @used-by {@link import('./profile-config.test.js')}
  * @used-by {@link import('./profiles.js')}
  */
 const readProfiles = (options = {}) => {
@@ -20,13 +23,18 @@ const readProfiles = (options = {}) => {
 	}
 	// 2026-12-12 "Resolve skillsRoot from the Harness path registry template": https://github.com/dmitry-ai/opencode-addons/issues/4
 	const skillsRoot = resolveTemplate(options.skillsRoot || config.skillsRoot, {env: options.env});
+	// 2026-12-12 "Load Harness global rules and shared skills in every OpenCode profile": https://github.com/dmitry-ai/opencode-addons/issues/6
+	const rulesRoot = resolveTemplate(options.rulesRoot || config.rulesRoot, {env: options.env});
 	return config.profiles.map(entry => resolveProfilePaths(entry, {
+		home: options.home,
 		roaming: options.roaming,
+		rulesRoot,
 		skillsRoot
 	}));
 };
 /**
  * @used-by {@link import('./launcher.test.js')}
+ * @used-by {@link import('./profile-config.test.js')}
  * @used-by {@link import('./profiles.js')}
  * @used-by {@link import('./shell-env.test.js')}
  * @used-by {@link readProfiles}
@@ -41,11 +49,15 @@ const resolveProfilePaths = (entry, options = {}) => {
 	}
 	const roaming = path.resolve(options.roaming || process.env.APPDATA || '');
 	const profileRoot = isPrimary ? null : path.join(roaming, entry.userData);
+	// 2026-12-12 "Load Harness global rules and shared skills in every OpenCode profile": https://github.com/dmitry-ai/opencode-addons/issues/6
+	const home = options.home || process.env.OPENCODE_ORIGINAL_USERPROFILE || process.env.USERPROFILE || os.homedir();
 	const servicePort = isPrimary ? null : (Number.isInteger(entry.servicePort) ? entry.servicePort : 28900 + Number(entry.id.slice(1)));
 	const r = {
 		...entry,
 		shortcutName: entry.shortcutName || `${entry.id}.O`,
+		configDir: profileRoot ? path.join(profileRoot, 'config', 'opencode') : path.join(home, '.config', 'opencode'),
 		profileRoot,
+		rulesRoot: options.rulesRoot ? path.resolve(options.rulesRoot) : null,
 		servicePort,
 		homeDir: profileRoot ? path.join(profileRoot, 'home') : null,
 		desktopDir: profileRoot ? path.join(profileRoot, 'desktop') : null,

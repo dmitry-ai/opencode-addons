@@ -2,6 +2,7 @@
 const cp = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
+const {ensureInstructions, listAlwaysOnRules} = require('./profile-config');
 const {readProfiles} = require('./profiles');
 // 2026-12-12 "Implement Multi-Account support for OpenCode profile A6": https://github.com/dmitry-ai/opencode-addons/issues/2
 /**
@@ -133,11 +134,31 @@ const launch = async (id, extraArgs = [], options = {}) => {
 	};
 	return r;
 };
+// 2026-12-12 "Load Harness global rules and shared skills in every OpenCode profile": https://github.com/dmitry-ai/opencode-addons/issues/6
+/**
+ * @used-by {@link import('./launcher.js')}
+ * @used-by {@link import('./profile-config.test.js')}
+ */
+const prepareById = (id, options = {}) => {
+	const profile = readProfiles({
+		env: options.env,
+		filename: options.profilesFile,
+		home: options.home,
+		roaming: options.roaming
+	}).find(item => item.id === id);
+	if (!profile) {
+		throw Error('Unknown profile: ' + id);
+	}
+	prepareProfile(profile);
+	return {configDir: profile.configDir, id: profile.id, rulesRoot: profile.rulesRoot, skillsRoot: profile.skillsRoot};
+};
 /**
  * @used-by {@link import('./launcher.js')}
  * @used-by {@link import('./launcher.test.js')}
+ * @used-by {@link import('./profile-config.test.js')}
  * @used-by {@link import('./shell-env.test.js')}
  * @used-by {@link launch}
+ * @used-by {@link prepareById}
  */
 const prepareProfile = profile => {
 	if ('A0' !== profile.id) {
@@ -151,12 +172,15 @@ const prepareProfile = profile => {
 		const opencodeConfigDir = path.join(profile.xdgConfigHome, 'opencode');
 		fs.mkdirSync(opencodeConfigDir, {recursive: true});
 		ensureServicePort(opencodeConfigDir, profile.servicePort);
-		ensureSkillsJunction(path.join(opencodeConfigDir, 'skills'), profile.skillsRoot);
 		// 2026-12-12 "Restore the real USERPROFILE for OpenCode shell commands": https://github.com/dmitry-ai/opencode-addons/issues/5
 		const pluginsDir = path.join(opencodeConfigDir, 'plugins');
 		fs.mkdirSync(pluginsDir, {recursive: true});
 		ensureSkillsJunction(path.join(pluginsDir, 'harness-shell-env'), path.join(__dirname, 'plugins', 'harness-shell-env'));
 	}
+	// 2026-12-12 "Load Harness global rules and shared skills in every OpenCode profile": https://github.com/dmitry-ai/opencode-addons/issues/6
+	fs.mkdirSync(profile.configDir, {recursive: true});
+	ensureSkillsJunction(path.join(profile.configDir, 'skills'), profile.skillsRoot);
+	ensureInstructions(profile.configDir, listAlwaysOnRules(profile.rulesRoot), profile.rulesRoot);
 };
 /**
  * @used-by {@link import('./launcher.js')}
@@ -171,10 +195,14 @@ const spawnOptions = (executable, profile, original = process.env) => ({
 	windowsHide: false
 });
 if (module === require.main) {
-	const targetProfile = process.argv[2];
-	(targetProfile ? launch(targetProfile, process.argv.slice(3)) : Promise.reject(Error('Profile ID argument is required'))).catch(error => {
+	const [first, ...rest] = process.argv.slice(2);
+	// 2026-12-12 "Load Harness global rules and shared skills in every OpenCode profile": https://github.com/dmitry-ai/opencode-addons/issues/6
+	const run = '--prepare' === first
+		? () => Promise.resolve().then(() => console.log(JSON.stringify(prepareById(rest[0]))))
+		: () => first ? launch(first, rest) : Promise.reject(Error('Profile ID argument is required'));
+	run().catch(error => {
 		console.error(error.message);
 		process.exitCode = 1;
 	});
 }
-module.exports = {brandProfileWindow, childEnvironment, ensureServicePort, ensureSkillsJunction, launch, prepareProfile, spawnOptions};
+module.exports = {brandProfileWindow, childEnvironment, ensureServicePort, ensureSkillsJunction, launch, prepareById, prepareProfile, spawnOptions};

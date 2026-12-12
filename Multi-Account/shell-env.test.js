@@ -85,6 +85,13 @@ test('prepareProfile links the shell plugin for secondary profiles and repairs a
 	}
 });
 test('prepareProfile does not touch the primary profile plugins', () => {
-	const primary = resolveProfilePaths({id: 'A0'}, {roaming: os.tmpdir()});
-	assert.doesNotThrow(() => prepareProfile(primary));
+	const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'oc-primary-'));
+	try {
+		const primary = resolveProfilePaths({id: 'A0'}, {home: tempRoot, roaming: tempRoot});
+		assert.doesNotThrow(() => prepareProfile(primary));
+		assert.equal(fs.existsSync(path.join(primary.configDir, 'plugins')), false);
+	}
+	finally {
+		fs.rmSync(tempRoot, {recursive: true, force: true});
+	}
 });

@@ -447,3 +447,49 @@ test('harness-lifecycle gates all multi-file patch targets, filters failed/inter
 		cleanup();
 	});
 });
+// 2026-12-13 "Evict resolved bridge module cache on harness-lifecycle NTFS-junction reload": https://github.com/dmitry-ai/opencode-addons/issues/16
+test('harness-lifecycle reloads fresh bridge.js exports when re-required through an NTFS junction', async () => {
+	await withTemp(async root => {
+		const realDir = path.join(root, 'real-plugin');
+		const linkDir = path.join(root, 'link-plugin');
+		const tracked = path.join(root, 'tracked');
+		fs.mkdirSync(realDir, {recursive: true});
+		fs.mkdirSync(path.join(tracked, '\ua616'), {recursive: true});
+		fs.copyFileSync(path.join(__dirname, 'plugins', 'harness-lifecycle', 'index.js'), path.join(realDir, 'index.js'));
+		fs.copyFileSync(path.join(__dirname, 'plugins', 'harness-lifecycle', 'bridge.js'), path.join(realDir, 'bridge.js'));
+		fs.symlinkSync(realDir, linkDir, 'junction');
+		const junctionIndex = path.join(linkDir, 'index.js');
+		const realBridge = path.join(realDir, 'bridge.js');
+		const junctionBridge = path.join(linkDir, 'bridge.js');
+		const runContextTitle = async mod => {
+			const sessions = {ses_hot: {id: 'ses_hot', location: {directory: tracked}, parentID: null}};
+			const mock = createMockContext({directory: tracked, sessions});
+			const runHook = async () => ({injectSteps: [{systemMessage: {systemMessage: 'Harness PreInvocation (journal_title=448).'}}]});
+			const cleanup = await mod.createSetup({env: {OPENCODE_ACCOUNT: 'A0', USERPROFILE: root}, runHook})(mock.ctx);
+			try {
+				await mock.sessionHooks.context({agent: 'build', messages: [], options: {}, sessionID: 'ses_hot', system: [], tools: {}});
+			}
+			finally {
+				cleanup();
+			}
+			return mock.calls.updates[0]?.title;
+		};
+		try {
+			const firstMod = require(junctionIndex);
+			assert.equal(await runContextTitle(firstMod), '448');
+			const updatedBridge = fs.readFileSync(realBridge, 'utf8').replace('return match ? match[1].trim() : null;', "return match ? 'reloaded-' + match[1].trim() : null;");
+			fs.writeFileSync(realBridge, updatedBridge, 'utf8');
+			delete require.cache[require.resolve(junctionIndex)];
+			const secondMod = require(junctionIndex);
+			assert.equal(await runContextTitle(secondMod), 'reloaded-448');
+		}
+		finally {
+			for (const candidate of [junctionIndex, junctionBridge, realBridge, path.join(realDir, 'index.js')]) {
+				try {
+					delete require.cache[require.resolve(candidate)];
+				}
+				catch {}
+			}
+		}
+	});
+});

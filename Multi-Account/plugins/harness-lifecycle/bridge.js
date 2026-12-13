@@ -10,8 +10,7 @@ const cachedScriptsDirs = new Map();
 const trackedMarkers = ['\ua616', '\ua66e', '.agents', path.join('_', '\ua616'), path.join('_', '\ua66e')];
 /**
  * @used-by {@link import('./bridge.js')}
- * @used-by {@link import('./index.js').createSetup}
- * @used-by {@link import('./index.js')}
+ * @used-by {@link import('./index.js')} (loadBridge)
  */
 const extractInjectedMessage = response => {
 	const steps = Array.isArray(response?.injectSteps) ? response.injectSteps : [];
@@ -33,8 +32,7 @@ const extractInjectedMessage = response => {
 /**
  * @used-by {@link import('../../harness-lifecycle.test.js')}
  * @used-by {@link import('./bridge.js')}
- * @used-by {@link import('./index.js').createSetup}
- * @used-by {@link import('./index.js')}
+ * @used-by {@link import('./index.js')} (loadBridge)
  */
 const extractJournalTitle = text => {
 	const match = 'string' === typeof text ? text.match(/\bjournal_title=([^)]+?)(?:,\s*[a-z_]+=|\))/) : null;
@@ -73,8 +71,7 @@ const extractPatchTargets = (patchText, cwd) => {
 /**
  * @used-by {@link import('../../harness-lifecycle.test.js')}
  * @used-by {@link import('./bridge.js')}
- * @used-by {@link import('./index.js').createSetup}
- * @used-by {@link import('./index.js')}
+ * @used-by {@link import('./index.js')} (loadBridge)
  */
 const invokeHook = async (scriptName, payload, options = {}) => {
 	const opts = options && 'object' === typeof options ? options : {};
@@ -107,8 +104,7 @@ const invokeHook = async (scriptName, payload, options = {}) => {
 /**
  * @used-by {@link import('../../harness-lifecycle.test.js')}
  * @used-by {@link import('./bridge.js')}
- * @used-by {@link import('./index.js').createSetup}
- * @used-by {@link import('./index.js')}
+ * @used-by {@link import('./index.js')} (loadBridge)
  */
 const isTrackedWorkspace = dir => {
 	let r = false;
@@ -189,8 +185,7 @@ const mapToolCall = (tool, input, cwd = '') => {
 /**
  * @used-by {@link import('../../harness-lifecycle.test.js')}
  * @used-by {@link import('./bridge.js')}
- * @used-by {@link import('./index.js').createSetup}
- * @used-by {@link import('./index.js')}
+ * @used-by {@link import('./index.js')} (loadBridge)
  */
 const mapToolCalls = (tool, input, cwd = '') => {
 	let r;
@@ -316,8 +311,7 @@ const resolvePythonPrefixArgs = (childEnv, signal) => {
 /**
  * @used-by {@link import('../../harness-lifecycle.test.js')}
  * @used-by {@link import('./bridge.js')}
- * @used-by {@link import('./index.js').createSetup}
- * @used-by {@link import('./index.js')}
+ * @used-by {@link import('./index.js')} (loadBridge)
  * @used-by {@link invokeHook}
  */
 const resolveRuntimeIdentity = (env = process.env) => {
@@ -361,8 +355,7 @@ const resolveScriptsDir = env => {
 };
 /**
  * @used-by {@link import('./bridge.js')}
- * @used-by {@link import('./index.js').createSetup}
- * @used-by {@link import('./index.js')}
+ * @used-by {@link import('./index.js')} (loadBridge)
  */
 const sameDirectory = (left, right) => {
 	let r = false;

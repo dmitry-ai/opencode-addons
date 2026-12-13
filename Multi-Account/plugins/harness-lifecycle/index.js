@@ -1,7 +1,9 @@
 // 2026-12-12 Dmitrii Fediuk https://github.com/dmitrii-fediuk
 // 2026-12-12 "Add Harness lifecycle hook plugin and unified A0.O/A6.O plugin installation": https://github.com/dmitry-ai/opencode-addons/issues/13
 // 2026-12-12 "Harden OpenCode installer worktree safety and lifecycle hook activation": https://github.com/dmitry-ai/opencode-addons/issues/14
-const {extractInjectedMessage, extractJournalTitle, invokeHook, isTrackedWorkspace, mapToolCalls, resolveRuntimeIdentity, sameDirectory} = require('./bridge');
+// 2026-12-13 "Evict resolved bridge module cache on harness-lifecycle NTFS-junction reload": https://github.com/dmitry-ai/opencode-addons/issues/16
+const fs = require('node:fs');
+const path = require('node:path');
 const maxCacheEntries = 256;
 /**
  * @used-by {@link createSetup}
@@ -169,6 +171,37 @@ const createSetup = (options = {}) => async ctx => {
 		titles.clear();
 	};
 };
+// 2026-12-13 "Evict resolved bridge module cache on harness-lifecycle NTFS-junction reload": https://github.com/dmitry-ai/opencode-addons/issues/16
+/**
+ * @used-by {@link import('./index.js')}
+ * @uses {@link import('./bridge.js').extractInjectedMessage}
+ * @uses {@link import('./bridge.js').extractJournalTitle}
+ * @uses {@link import('./bridge.js').invokeHook}
+ * @uses {@link import('./bridge.js').isTrackedWorkspace}
+ * @uses {@link import('./bridge.js').mapToolCalls}
+ * @uses {@link import('./bridge.js').resolveRuntimeIdentity}
+ * @uses {@link import('./bridge.js').sameDirectory}
+ */
+const loadBridge = () => {
+	let realDir = __dirname;
+	try {
+		realDir = fs.realpathSync(__dirname);
+	}
+	catch {}
+	const candidates = [path.join(realDir, 'bridge.js'), path.join(__dirname, 'bridge.js')];
+	let target = candidates[0];
+	for (const candidate of candidates) {
+		try {
+			const resolved = require.resolve(candidate);
+			if (candidates[0] === candidate) {
+				target = resolved;
+			}
+			delete require.cache[resolved];
+		}
+		catch {}
+	}
+	return require(target);
+};
 /**
  * @used-by {@link createSetup}
  * @used-by {@link import('./index.js')}
@@ -195,4 +228,5 @@ const readSessionInfo = async (ctx, sessionID, cache) => {
  * @used-by {@link import('./index.js')}
  */
 const sessionDirectory = (info, ctx) => info?.location?.directory || info?.directory || ctx.location?.directory || '';
+const {extractInjectedMessage, extractJournalTitle, invokeHook, isTrackedWorkspace, mapToolCalls, resolveRuntimeIdentity, sameDirectory} = loadBridge();
 module.exports = {createSetup, id: 'harness.lifecycle', setup: ctx => createSetup()(ctx)};

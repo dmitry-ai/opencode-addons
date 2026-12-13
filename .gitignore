@@ -1,4 +1,6 @@
 *.exe
+# 2026-12-13 "Prevent Multi-Account installer from dirtying Git working tree": https://github.com/dmitry-ai/opencode-addons/issues/17
+*.exe.old.*
 *.log
 node-path.txt
 state/

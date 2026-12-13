@@ -130,3 +130,47 @@ test('Assert-CanonicalInstallRoot and top-level install.ps1 reject worktree root
 		fs.rmSync(root, {recursive: true, force: true});
 	}
 });
+// 2026-12-13 "Prevent Multi-Account installer from dirtying Git working tree": https://github.com/dmitry-ai/opencode-addons/issues/17
+test('gitignore ignores WindowIdentity backup files and Test-ProfileIconsUpToDate skips unchanged icons', () => {
+	const repoRoot = path.resolve(__dirname, '..');
+	const ignoreRes = cp.spawnSync('git', ['--no-optional-locks', '-C', repoRoot, 'check-ignore', 'Multi-Account/WindowIdentity.exe.old.20261212231844810-26036'], {encoding: 'utf8', timeout: 15000, windowsHide: true});
+	assert.equal(ignoreRes.status, 0, ignoreRes.stderr || ignoreRes.stdout);
+	const root = fs.mkdtempSync(path.join(os.tmpdir(), 'oc-install-icons-'));
+	try {
+		const appAsar = path.join(root, 'app.asar');
+		const chromeIcon = path.join(root, 'chrome-a6.ico');
+		const ico = path.join(root, 'A6.O.ico');
+		const png = path.join(root, 'A6.O.png');
+		fs.writeFileSync(appAsar, 'asar', 'utf8');
+		fs.writeFileSync(chromeIcon, 'ico', 'utf8');
+		const past = new Date(Date.now() - 60000);
+		const now = new Date();
+		const future = new Date(Date.now() + 60000);
+		fs.utimesSync(appAsar, past, past);
+		fs.utimesSync(chromeIcon, past, past);
+		const runCheck = (extra = '') => {
+			const res = cp.spawnSync(pwshExe, [
+				'-NoProfile',
+				'-Command',
+				`. '${installScript.replaceAll("'", "''")}'; $r = Test-ProfileIconsUpToDate -OutputDir '${root.replaceAll("'", "''")}' -BaseNames @('A6.O') -SourceFiles @('${appAsar.replaceAll("'", "''")}', '${chromeIcon.replaceAll("'", "''")}') ${extra}; if ($r) { 'TRUE' } else { 'FALSE' }`
+			], {encoding: 'utf8', timeout: 15000, windowsHide: true});
+			assert.equal(res.status, 0, res.stderr || res.stdout);
+			return res.stdout.trim();
+		};
+		assert.equal(runCheck(), 'FALSE');
+		fs.writeFileSync(ico, 'a6ico', 'utf8');
+		fs.writeFileSync(png, 'a6png', 'utf8');
+		fs.utimesSync(ico, now, now);
+		fs.utimesSync(png, now, now);
+		assert.equal(runCheck(), 'TRUE');
+		assert.equal(runCheck('-RebuildIcons'), 'FALSE');
+		fs.utimesSync(appAsar, future, future);
+		assert.equal(runCheck(), 'FALSE');
+		fs.utimesSync(appAsar, past, past);
+		fs.utimesSync(chromeIcon, future, future);
+		assert.equal(runCheck(), 'FALSE');
+	}
+	finally {
+		fs.rmSync(root, {recursive: true, force: true});
+	}
+});

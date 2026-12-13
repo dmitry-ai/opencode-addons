@@ -1,5 +1,7 @@
 # 2026-12-12 Dmitrii Fediuk https://github.com/dmitrii-fediuk
 # "Implement Multi-Account support for OpenCode profile A6": https://github.com/dmitry-ai/opencode-addons/issues/2
+# 2026-12-13 "Prevent Multi-Account installer from dirtying Git working tree": https://github.com/dmitry-ai/opencode-addons/issues/17
+param([switch]$RebuildIcons)
 $ErrorActionPreference = 'Stop'
 # 2026-12-12 "Harden OpenCode installer worktree safety and lifecycle hook activation": https://github.com/dmitry-ai/opencode-addons/issues/14
 function Assert-CanonicalInstallRoot {
@@ -33,6 +35,29 @@ function Assert-CanonicalInstallRoot {
 		}
 		$cur = $parent
 	}
+}
+# 2026-12-13 "Prevent Multi-Account installer from dirtying Git working tree": https://github.com/dmitry-ai/opencode-addons/issues/17
+function Get-ProfileIconSourceFiles {
+	param(
+		[Parameter(Mandatory = $true)][string]$DesktopPath,
+		[Parameter(Mandatory = $true)][object[]]$SecondaryProfiles
+	)
+	$sources = [System.Collections.Generic.List[string]]::new()
+	$asarPath = Join-Path $env:LOCALAPPDATA 'Programs/ai.opencode.desktop/resources/app.asar'
+	if (Test-Path -LiteralPath $asarPath) {
+		$sources.Add($asarPath)
+	}
+	$shell = New-Object -ComObject WScript.Shell
+	foreach ($profile in $SecondaryProfiles) {
+		$lnkPath = Join-Path $DesktopPath ($profile.chromeShortcut + '.lnk')
+		if (Test-Path -LiteralPath $lnkPath) {
+			$iconPath = ($shell.CreateShortcut($lnkPath).IconLocation -replace ',-?\d+$', '').Trim('"')
+			if ($iconPath -and (Test-Path -LiteralPath $iconPath)) {
+				$sources.Add($iconPath)
+			}
+		}
+	}
+	return $sources.ToArray()
 }
 # 2026-12-12 "Atomically replace busy WindowIdentity.exe during Multi-Account installation": https://github.com/dmitry-ai/opencode-addons/issues/12
 function Invoke-WindowIdentityBuild {
@@ -71,20 +96,66 @@ function Invoke-WindowIdentityBuild {
 		}
 	}
 }
+# 2026-12-13 "Prevent Multi-Account installer from dirtying Git working tree": https://github.com/dmitry-ai/opencode-addons/issues/17
+function Test-ProfileIconsUpToDate {
+	param(
+		[Parameter(Mandatory = $true)][string]$OutputDir,
+		[string[]]$BaseNames = @(),
+		[string[]]$SourceFiles = @(),
+		[switch]$RebuildIcons
+	)
+	$r = -not $RebuildIcons
+	if ($r -and 0 -lt $BaseNames.Count) {
+		$newestSource = [DateTime]::MinValue
+		foreach ($src in $SourceFiles) {
+			if ($src -and (Test-Path -LiteralPath $src -PathType Leaf)) {
+				$ts = (Get-Item -LiteralPath $src).LastWriteTimeUtc
+				if ($ts -gt $newestSource) {
+					$newestSource = $ts
+				}
+			}
+		}
+		foreach ($baseName in $BaseNames) {
+			foreach ($ext in @('.ico', '.png')) {
+				$outFile = Join-Path $OutputDir ($baseName + $ext)
+				if (-not (Test-Path -LiteralPath $outFile -PathType Leaf)) {
+					$r = $false
+					break
+				}
+				if ((Get-Item -LiteralPath $outFile).LastWriteTimeUtc -lt $newestSource) {
+					$r = $false
+					break
+				}
+			}
+			if (-not $r) {
+				break
+			}
+		}
+	}
+	return $r
+}
 if ('.' -ne $MyInvocation.InvocationName) {
 	# 2026-12-12 "Harden OpenCode installer worktree safety and lifecycle hook activation": https://github.com/dmitry-ai/opencode-addons/issues/14
 	Assert-CanonicalInstallRoot -ScriptRoot $PSScriptRoot
 	. (Join-Path $PSScriptRoot 'shortcut.ps1')
-	& (Join-Path $PSScriptRoot 'build-icon.ps1') | Out-Null
-	Invoke-WindowIdentityBuild -SourceFile (Join-Path $PSScriptRoot 'WindowIdentity.cs') -TargetPath (Join-Path $PSScriptRoot 'WindowIdentity.exe')
 	$desktopPath = [Environment]::GetFolderPath('Desktop')
 	if (-not $desktopPath) {
 		$desktopPath = (Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Shell Folders').Desktop
 	}
+	$config = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'profiles.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+	# 2026-12-13 "Prevent Multi-Account installer from dirtying Git working tree": https://github.com/dmitry-ai/opencode-addons/issues/17
+	$secondaryProfiles = @($config.profiles | Where-Object { 'A0' -ne $_.id -and $false -ne $_.enabled })
+	$iconBaseNames = @($secondaryProfiles | ForEach-Object { if ($_.shortcutName) { $_.shortcutName } else { "$($_.id).O" } })
+	if (0 -lt $iconBaseNames.Count) {
+		$iconSources = Get-ProfileIconSourceFiles -DesktopPath $desktopPath -SecondaryProfiles $secondaryProfiles
+		if (-not (Test-ProfileIconsUpToDate -OutputDir $PSScriptRoot -BaseNames $iconBaseNames -SourceFiles $iconSources -RebuildIcons:$RebuildIcons)) {
+			& (Join-Path $PSScriptRoot 'build-icon.ps1') | Out-Null
+		}
+	}
+	Invoke-WindowIdentityBuild -SourceFile (Join-Path $PSScriptRoot 'WindowIdentity.cs') -TargetPath (Join-Path $PSScriptRoot 'WindowIdentity.exe')
 	$wscriptPath = Join-Path $env:SystemRoot 'System32/wscript.exe'
 	$launchScript = Join-Path $PSScriptRoot 'launch.vbs'
 	$dash = [char]0x2014
-	$config = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'profiles.json') -Raw -Encoding UTF8 | ConvertFrom-Json
 	# 2026-12-12 "Load Harness global rules and shared skills in every OpenCode profile": https://github.com/dmitry-ai/opencode-addons/issues/6
 	$nodePath = 'C:\tools\nodejs\node.exe'
 	if (-not (Test-Path -LiteralPath $nodePath)) {

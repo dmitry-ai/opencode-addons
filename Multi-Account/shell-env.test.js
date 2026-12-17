@@ -46,16 +46,25 @@ test('harness-shell-env registers one create.before shell hook under a stable id
 	assert.equal(plugin.id, 'harness.shell-env');
 	assert.deepEqual(hooks.map(hook => hook.name), ['create.before']);
 });
-test('harness-shell-env copies the original USERPROFILE into the shell environment', async () => {
+test('harness-shell-env copies the original USERPROFILE and configures Cygwin bash and PowerShell 7 on Windows', async () => {
 	await withHome('C:\\Users\\real', async () => {
 		const [hook] = await registerHook();
-		const event = {command: 'echo', env: {PATH: 'C:\\Windows', USERPROFILE: 'C:\\profile\\home'}};
+		// 2026-12-17 "Configure Cygwin SHELL and strip WindowsPowerShell from PATH in harness-shell-env": https://github.com/dmitry-ai/opencode-addons/issues/18
+		const event = {command: 'echo', env: {PATH: 'C:\\Windows;C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\;C:\\tools\\cygwin\\bin', USERPROFILE: 'C:\\profile\\home'}};
 		hook.callback(event);
 		assert.equal(event.env.USERPROFILE, 'C:\\Users\\real');
-		assert.equal(event.env.PATH, 'C:\\Windows');
+		if ('win32' === process.platform) {
+			assert.equal(event.env.SHELL, 'C:\\tools\\cygwin\\bin\\bash.exe');
+			assert.equal(event.env.PATH, 'C:\\tools\\cygwin\\bin;C:\\Program Files\\PowerShell\\7;C:\\Windows');
+			assert.equal('Path' in event.env, false);
+		}
+		else {
+			assert.equal(event.env.PATH, 'C:\\Windows;C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\;C:\\tools\\cygwin\\bin');
+		}
 	});
 });
-test('harness-shell-env leaves the shell environment untouched without an original USERPROFILE', async () => {
+// 2026-12-17 "Configure Cygwin SHELL and strip WindowsPowerShell from PATH in harness-shell-env": https://github.com/dmitry-ai/opencode-addons/issues/18
+test('harness-shell-env leaves USERPROFILE untouched without an original USERPROFILE and normalizes Path case on Windows', async () => {
 	// 2026-12-12 "Add Harness lifecycle hook plugin and unified A0.O/A6.O plugin installation": https://github.com/dmitry-ai/opencode-addons/issues/13
 	const savedAcc = process.env.OPENCODE_ACCOUNT;
 	const savedInst = process.env.OPENCODE_INSTANCE;
@@ -64,9 +73,16 @@ test('harness-shell-env leaves the shell environment untouched without an origin
 	try {
 		await withHome(undefined, async () => {
 			const [hook] = await registerHook();
-			const event = {command: 'echo', env: {USERPROFILE: 'C:\\profile\\home'}};
+			const event = {command: 'echo', env: {Path: 'C:\\Windows\\system32\\windowspowershell\\v1.0;C:\\Apps', USERPROFILE: 'C:\\profile\\home'}};
 			hook.callback(event);
-			assert.deepEqual(event.env, {USERPROFILE: 'C:\\profile\\home'});
+			assert.equal(event.env.USERPROFILE, 'C:\\profile\\home');
+			assert.equal('OPENCODE_ACCOUNT' in event.env, false);
+			assert.equal('OPENCODE_INSTANCE' in event.env, false);
+			if ('win32' === process.platform) {
+				assert.equal(event.env.SHELL, 'C:\\tools\\cygwin\\bin\\bash.exe');
+				assert.equal(event.env.PATH, 'C:\\tools\\cygwin\\bin;C:\\Program Files\\PowerShell\\7;C:\\Apps');
+				assert.equal('Path' in event.env, false);
+			}
 		});
 	}
 	finally {
@@ -169,4 +185,22 @@ test('prepareProfile links both Harness plugins for primary A0.O and secondary A
 	finally {
 		fs.rmSync(tempRoot, {recursive: true, force: true});
 	}
+});
+// 2026-12-17 "Configure Cygwin SHELL and strip WindowsPowerShell from PATH in harness-shell-env": https://github.com/dmitry-ai/opencode-addons/issues/18
+test('opencode-addons contains zero legacy powershell.exe or WindowsPowerShell\\v1.0 references', () => {
+	const cp = require('node:child_process');
+	const repoRoot = path.resolve(__dirname, '..');
+	const files = cp.execFileSync('git', ['-C', repoRoot, '--no-optional-locks', 'ls-files'], {encoding: 'utf8'}).trim().split(/\r?\n/).filter(Boolean);
+	const forbidden = /WindowsPowerShell\\v1\.0|powershell\.exe/i;
+	const hits = [];
+	for (const rel of files) {
+		if ('Multi-Account/shell-env.test.js' === rel) {
+			continue;
+		}
+		const content = fs.readFileSync(path.join(repoRoot, rel), 'utf8');
+		if (forbidden.test(content)) {
+			hits.push(rel);
+		}
+	}
+	assert.deepEqual(hits, []);
 });

@@ -6,6 +6,8 @@ const os = require('node:os');
 const path = require('node:path');
 const {ensureInstructions, listAlwaysOnRules} = require('./profile-config');
 const {readProfiles} = require('./profiles');
+// 2026-12-24 "Preserve legacy Electron settings when migrating isolated OpenCode profiles to Rune": https://github.com/dmitry-ai/opencode-addons/issues/22
+const {migrateLegacyProfile} = require('./rune-migration');
 // 2026-12-12 "Activate an open profile window instead of spawning a second OpenCode process": https://github.com/dmitry-ai/opencode-addons/issues/7
 /**
  * @used-by {@link import('./launcher.js')}
@@ -224,6 +226,16 @@ const launch = async (id, extraArgs = [], options = {}) => {
 		prepareProfile(profile);
 		// 2026-12-24 "Support OpenCode 2.6.7 Rune runtime and isolated profile launch in Multi-Account": https://github.com/dmitry-ai/opencode-addons/issues/21
 		const executable = resolveExecutable(options);
+		// 2026-12-24 "Preserve legacy Electron settings when migrating isolated OpenCode profiles to Rune": https://github.com/dmitry-ai/opencode-addons/issues/22
+		if ('A0' !== profile.id) {
+			const migration = await (options.migrateLegacy || migrateLegacyProfile)(profile, executable, options.env ? {env: options.env} : undefined);
+			if (migration && 'deferred' === migration.status) {
+				throw Error(`Cannot migrate legacy OpenCode profile ${profile.id} while primary A0.O is active (${migration.reason || 'primary-active'}). Close A0.O once and relaunch ${profile.shortcutName || profile.id} to migrate settings safely.`);
+			}
+			else if (migration && 'failed' === migration.status) {
+				throw Error(`Legacy OpenCode migration failed for ${profile.id} (${migration.reason || 'unknown'}). Launch aborted to preserve legacy settings.`);
+			}
+		}
 		const spawnFn = options.spawn || cp.spawn;
 		const child = spawnFn(executable, cleanArgs, spawnOptions(executable, profile, options.env));
 		child.unref?.();

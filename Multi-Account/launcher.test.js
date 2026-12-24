@@ -396,3 +396,116 @@ test('childEnvironment refreshes Windows Path from registry, expands vars, and c
 	assert.equal('PATH' in env, false);
 	assert.equal(env.Path, 'C:\\Windows\\system32;C:\\tools\\git\\cmd;C:\\Users\\test\\bin;C:\\Program Files\\PowerShell\\7;C:\\Legacy;C:\\Extra');
 });
+// 2026-12-24 "Preserve legacy Electron settings when migrating isolated OpenCode profiles to Rune": https://github.com/dmitry-ai/opencode-addons/issues/22
+test('launch invokes migrateLegacy before spawning opencode-desktop.exe for secondary profiles and skips A0', async () => {
+	const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'oc-launch-mig-'));
+	try {
+		const home = path.join(tempRoot, 'home');
+		const roaming = path.join(tempRoot, 'Roaming');
+		const localAppData = path.join(tempRoot, 'Local');
+		const installDir = path.join(localAppData, 'Programs', 'ai.opencode.desktop');
+		fs.mkdirSync(installDir, {recursive: true});
+		const runeExe = path.join(installDir, 'opencode-desktop.exe');
+		fs.writeFileSync(runeExe, 'MZ', 'utf8');
+		const profilesFile = path.join(tempRoot, 'profiles.json');
+		fs.writeFileSync(profilesFile, JSON.stringify({
+			schemaVersion: 1,
+			profiles: [
+				{id: 'A0', shortcutName: 'A0.O', userData: null},
+				{id: 'A7', shortcutName: 'A7.O', userData: 'OpenCode-A7', servicePort: 28907}
+			]
+		}), 'utf8');
+		const order = [];
+		await launch('A7', [], {
+			activate: () => false,
+			brandWindow: () => {},
+			home,
+			localAppData,
+			migrateLegacy: async (profile, exe) => {
+				order.push(`migrate:${profile.id}:${path.basename(exe)}`);
+				return {status: 'skipped'};
+			},
+			profilesFile,
+			roaming,
+			spawn: () => {
+				order.push('spawn:A7');
+				return {pid: 8888, unref: () => {}};
+			}
+		});
+		await launch('A0', [], {
+			activate: () => false,
+			brandWindow: () => {},
+			home,
+			localAppData,
+			migrateLegacy: async profile => {
+				order.push(`migrate:${profile.id}`);
+				return {status: 'skipped'};
+			},
+			profilesFile,
+			roaming,
+			spawn: () => {
+				order.push('spawn:A0');
+				return {pid: 8889, unref: () => {}};
+			}
+		});
+		assert.deepEqual(order, ['migrate:A7:opencode-desktop.exe', 'spawn:A7', 'spawn:A0']);
+	}
+	finally {
+		fs.rmSync(tempRoot, {recursive: true, force: true});
+	}
+});
+test('launch refuses to spawn secondary Rune profile when migration is deferred or failed and forwards options.env', async () => {
+	const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'oc-launch-mig-block-'));
+	try {
+		const home = path.join(tempRoot, 'home');
+		const roaming = path.join(tempRoot, 'Roaming');
+		const localAppData = path.join(tempRoot, 'Local');
+		const installDir = path.join(localAppData, 'Programs', 'ai.opencode.desktop');
+		fs.mkdirSync(installDir, {recursive: true});
+		fs.writeFileSync(path.join(installDir, 'opencode-desktop.exe'), 'MZ', 'utf8');
+		const profilesFile = path.join(tempRoot, 'profiles.json');
+		fs.writeFileSync(profilesFile, JSON.stringify({
+			schemaVersion: 1,
+			profiles: [{id: 'A7', shortcutName: 'A7.O', userData: 'OpenCode-A7', servicePort: 28907}]
+		}), 'utf8');
+		let spawnCount = 0;
+		const seenOpts = [];
+		const customEnv = {CUSTOM_FLAG: 'yes', USERPROFILE: home};
+		await assert.rejects(() => launch('A7', [], {
+			activate: () => false,
+			brandWindow: () => {},
+			env: customEnv,
+			home,
+			localAppData,
+			migrateLegacy: async (_profile, _exe, opts) => {
+				seenOpts.push(opts);
+				return {reason: 'primary-active', status: 'deferred'};
+			},
+			profilesFile,
+			roaming,
+			spawn: () => {
+				spawnCount += 1;
+				return {pid: 1, unref: () => {}};
+			}
+		}), /A0\.O/i);
+		await assert.rejects(() => launch('A7', [], {
+			activate: () => false,
+			brandWindow: () => {},
+			env: customEnv,
+			home,
+			localAppData,
+			migrateLegacy: async () => ({reason: 'no-output', status: 'failed'}),
+			profilesFile,
+			roaming,
+			spawn: () => {
+				spawnCount += 1;
+				return {pid: 2, unref: () => {}};
+			}
+		}), /migration failed/i);
+		assert.equal(spawnCount, 0);
+		assert.equal(seenOpts[0]?.env, customEnv);
+	}
+	finally {
+		fs.rmSync(tempRoot, {recursive: true, force: true});
+	}
+});

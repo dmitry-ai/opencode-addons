@@ -32,10 +32,12 @@ const readProfiles = (options = {}) => {
 		skillsRoot
 	}));
 };
+// 2026-12-24 "Preserve legacy Electron settings when migrating isolated OpenCode profiles to Rune": https://github.com/dmitry-ai/opencode-addons/issues/22
 /**
  * @used-by {@link import('./launcher.test.js')}
  * @used-by {@link import('./profile-config.test.js')}
  * @used-by {@link import('./profiles.js')}
+ * @used-by {@link import('./rune-migration.test.js')}
  * @used-by {@link import('./shell-env.test.js')}
  * @used-by {@link readProfiles}
  */

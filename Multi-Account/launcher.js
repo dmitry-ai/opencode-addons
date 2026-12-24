@@ -157,6 +157,8 @@ const ensureSkillsJunction = (targetDir, sourceDir) => {
 /**
  * @used-by {@link assertSafePrepareTarget}
  * @used-by {@link import('./launcher.js')}
+ * @used-by {@link import('./update.js').assertSafeUpdateTarget}
+ * @used-by {@link import('./update.js')}
  */
 const isLinkedWorktreeDir = dir => {
 	let r = false;
@@ -190,6 +192,8 @@ const isLinkedWorktreeDir = dir => {
 /**
  * @used-by {@link assertSafePrepareTarget}
  * @used-by {@link import('./launcher.js')}
+ * @used-by {@link import('./update.js').assertSafeUpdateTarget}
+ * @used-by {@link import('./update.js')}
  */
 const isUnderTempDir = targetPath => {
 	let r = false;
@@ -344,6 +348,8 @@ const refreshWindowsPath = (r, original, realHome, options = {}) => {
 /**
  * @used-by {@link import('./launcher.js')}
  * @used-by {@link import('./launcher.test.js')}
+ * @used-by {@link import('./update.js').runUpdate}
+ * @used-by {@link import('./update.js')}
  * @used-by {@link launch}
  */
 const resolveExecutable = (options = {}) => {
@@ -387,4 +393,5 @@ if (module === require.main) {
 		process.exitCode = 1;
 	});
 }
-module.exports = {activateExistingWindow, assertSafePrepareTarget, brandProfileWindow, childEnvironment, ensureServicePort, ensureSkillsJunction, launch, prepareById, prepareProfile, resolveExecutable, spawnOptions};
+// 2026-12-24 "Automate OpenCode Multi-Instance update workflow": https://github.com/dmitry-ai/opencode-addons/issues/24
+module.exports = {activateExistingWindow, assertSafePrepareTarget, brandProfileWindow, childEnvironment, ensureServicePort, ensureSkillsJunction, isLinkedWorktreeDir, isUnderTempDir, launch, prepareById, prepareProfile, resolveExecutable, spawnOptions};

@@ -5,6 +5,7 @@ const path = require('node:path');
 const {resolveTemplate} = require('./harness-paths');
 const configFile = path.join(__dirname, 'profiles.json');
 // 2026-12-12 "Implement Multi-Account support for OpenCode profile A6": https://github.com/dmitry-ai/opencode-addons/issues/2
+// 2026-12-24 "Automate OpenCode Multi-Instance update workflow": https://github.com/dmitry-ai/opencode-addons/issues/24
 /**
  * @used-by {@link import('./harness-paths.test.js')}
  * @used-by {@link import('./launcher.js').launch}
@@ -13,6 +14,8 @@ const configFile = path.join(__dirname, 'profiles.json');
  * @used-by {@link import('./launcher.test.js')}
  * @used-by {@link import('./profile-config.test.js')}
  * @used-by {@link import('./profiles.js')}
+ * @used-by {@link import('./update.js').runUpdate}
+ * @used-by {@link import('./update.js')}
  */
 const readProfiles = (options = {}) => {
 	const filename = path.resolve(options.filename || configFile);

@@ -237,3 +237,34 @@ test('build-icon.ps1 resolves notification-icon.png before legacy resources/app.
 		fs.rmSync(root, {recursive: true, force: true});
 	}
 });
+// 2026-12-24 "Automate OpenCode Multi-Instance update workflow": https://github.com/dmitry-ai/opencode-addons/issues/24
+test('install.ps1 resolves pwsh.exe and builds Upg.O Desktop shortcut spec pointing to run-update.ps1', () => {
+	const root = fs.mkdtempSync(path.join(os.tmpdir(), 'oc-install-upg-'));
+	try {
+		const desktopDir = path.join(root, 'Desktop');
+		fs.mkdirSync(desktopDir, {recursive: true});
+		const runUpdatePs1 = path.join(__dirname, 'run-update.ps1');
+		assert.equal(fs.existsSync(runUpdatePs1), true);
+		const parseRes = cp.spawnSync(pwshExe, [
+			'-NoProfile',
+			'-Command',
+			`$errors = $null; [void][System.Management.Automation.Language.Parser]::ParseFile('${runUpdatePs1.replaceAll("'", "''")}', [ref]$null, [ref]$errors); if (0 -lt $errors.Count) { throw ($errors[0].Message) }`
+		], {encoding: 'utf8', timeout: 15000, windowsHide: true});
+		assert.equal(parseRes.status, 0, parseRes.stderr || parseRes.stdout);
+		const res = cp.spawnSync(pwshExe, [
+			'-NoProfile',
+			'-Command',
+			`. '${installScript.replaceAll("'", "''")}'; $spec = Get-UpdateShortcutSpec -DesktopPath '${desktopDir.replaceAll("'", "''")}' -ScriptRoot '${__dirname.replaceAll("'", "''")}' -IconLocation 'C:\\oc\\opencode-desktop.exe,0'; $spec | ConvertTo-Json -Compress`
+		], {encoding: 'utf8', timeout: 15000, windowsHide: true});
+		assert.equal(res.status, 0, res.stderr || res.stdout);
+		const spec = JSON.parse(res.stdout.trim());
+		assert.equal(spec.ShortcutPath.toLowerCase(), path.join(desktopDir, 'Upg.O.lnk').toLowerCase());
+		assert.match(spec.TargetPath, /pwsh\.exe$/i);
+		assert.ok(spec.Arguments.includes('run-update.ps1'));
+		assert.ok(spec.Arguments.includes('-NoProfile'));
+		assert.equal(spec.IconLocation, 'C:\\oc\\opencode-desktop.exe,0');
+	}
+	finally {
+		fs.rmSync(root, {recursive: true, force: true});
+	}
+});

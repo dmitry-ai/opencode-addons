@@ -26,9 +26,13 @@ const buildMigrationEnv = (roamingDir, localDir, homeDir, original = process.env
 	r.USERPROFILE = homeDir;
 	return r;
 };
+// 2026-12-24 "Automate OpenCode Multi-Instance update workflow": https://github.com/dmitry-ai/opencode-addons/issues/24
 /**
  * @used-by {@link import('./rune-migration.js')}
  * @used-by {@link import('./rune-migration.test.js')}
+ * @used-by {@link import('./update.js').runUpdate}
+ * @used-by {@link import('./update.js')}
+ * @used-by {@link import('./update.js')} (migratePendingProfiles)
  * @used-by {@link migrateLegacyProfile}
  */
 const hasLegacyElectronState = profile => {
@@ -71,11 +75,14 @@ const killWindowsTree = pid => {
 	}
 	catch {}
 };
+// 2026-12-24 "Automate OpenCode Multi-Instance update workflow": https://github.com/dmitry-ai/opencode-addons/issues/24
 /**
  * @used-by {@link import('./launcher.js').launch}
  * @used-by {@link import('./launcher.js')}
  * @used-by {@link import('./rune-migration.js')}
  * @used-by {@link import('./rune-migration.test.js')}
+ * @used-by {@link import('./update.js')}
+ * @used-by {@link import('./update.js')} (migratePendingProfiles)
  */
 const migrateLegacyProfile = async (profile, executable, options = {}) => {
 	let r = {reason: 'not-applicable', status: 'skipped'};

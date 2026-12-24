@@ -82,6 +82,25 @@ function Get-ProfileIconSourceFiles {
 	}
 	return $sources.ToArray()
 }
+# 2026-12-24 "Automate OpenCode Multi-Instance update workflow": https://github.com/dmitry-ai/opencode-addons/issues/24
+function Get-UpdateShortcutSpec {
+	param(
+		[Parameter(Mandatory = $true)][string]$DesktopPath,
+		[Parameter(Mandatory = $true)][string]$ScriptRoot,
+		[string]$IconLocation = ''
+	)
+	$dash = [char]0x2014
+	$pwshPath = Resolve-PwshPath
+	$runUpdateScript = Join-Path $ScriptRoot 'run-update.ps1'
+	return [pscustomobject]@{
+		Arguments = '-NoProfile -ExecutionPolicy Bypass -File "' + $runUpdateScript + '"'
+		Description = "OpenCode Update $dash update OpenCode and repair Multi-Account shortcuts"
+		IconLocation = $IconLocation
+		ShortcutPath = Join-Path $DesktopPath 'Upg.O.lnk'
+		TargetPath = $pwshPath
+		WorkingDirectory = $ScriptRoot
+	}
+}
 # 2026-12-12 "Atomically replace busy WindowIdentity.exe during Multi-Account installation": https://github.com/dmitry-ai/opencode-addons/issues/12
 function Invoke-WindowIdentityBuild {
 	param(
@@ -132,6 +151,19 @@ function Resolve-OpenCodeExecutable {
 			$r = $candidate
 			break
 		}
+	}
+	return $r
+}
+# 2026-12-24 "Automate OpenCode Multi-Instance update workflow": https://github.com/dmitry-ai/opencode-addons/issues/24
+function Resolve-PwshPath {
+	$programFiles = if ($env:ProgramFiles) { $env:ProgramFiles } else { 'C:\Program Files' }
+	$primary = Join-Path $programFiles 'PowerShell\7\pwsh.exe'
+	$r = ''
+	if (Test-Path -LiteralPath $primary -PathType Leaf) {
+		$r = $primary
+	}
+	else {
+		$r = (Get-Command pwsh -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
 	}
 	return $r
 }
@@ -253,4 +285,14 @@ if ('.' -ne $MyInvocation.InvocationName) {
 			Write-Output $shortcutPath
 		}
 	}
+	# 2026-12-24 "Automate OpenCode Multi-Instance update workflow": https://github.com/dmitry-ai/opencode-addons/issues/24
+	$updateSpec = Get-UpdateShortcutSpec -DesktopPath $desktopPath -ScriptRoot $PSScriptRoot -IconLocation $exeIcon
+	Save-UnicodeShortcut `
+		-ShortcutPath $updateSpec.ShortcutPath `
+		-TargetPath $updateSpec.TargetPath `
+		-Arguments $updateSpec.Arguments `
+		-WorkingDirectory $updateSpec.WorkingDirectory `
+		-Description $updateSpec.Description `
+		-IconLocation $updateSpec.IconLocation
+	Write-Output $updateSpec.ShortcutPath
 }

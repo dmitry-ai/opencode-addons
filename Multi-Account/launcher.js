@@ -65,19 +65,25 @@ const brandProfileWindow = ({pid, profile}) => {
 };
 // 2026-12-24 "Support OpenCode 2.6.7 Rune runtime and isolated profile launch in Multi-Account": https://github.com/dmitry-ai/opencode-addons/issues/21
 const executableCandidates = ['opencode-desktop.exe', 'OpenCode.exe'];
+// 2026-12-24 "Refresh Windows Path from registry in Multi-Account launcher": https://github.com/dmitry-ai/opencode-addons/issues/19
+const pwshDefaultDir = 'C:\\Program Files\\PowerShell\\7';
 const strippedEnvPattern = /^(USERPROFILE|ELECTRON_RUN_AS_NODE|NODE_OPTIONS|OPENCODE_DESKTOP_TEST_ROOT|RUNE_DIRS_ROOT|OPENCODE_CONFIG_DIR|OPENCODE_DISABLE_AUTOUPDATE|XDG_CONFIG_HOME|XDG_DATA_HOME|XDG_CACHE_HOME|XDG_STATE_HOME)$/i;
 /**
  * @used-by {@link import('./launcher.js')}
  * @used-by {@link import('./launcher.test.js')}
  * @used-by {@link spawnOptions}
  */
-const childEnvironment = (profile, original = process.env) => {
+const childEnvironment = (profile, original = process.env, options = {}) => {
 	const realHome = original.OPENCODE_ORIGINAL_USERPROFILE || original.USERPROFILE || '';
 	const r = {...original};
 	for (const key of Object.keys(r)) {
 		if (strippedEnvPattern.test(key)) {
 			delete r[key];
 		}
+	}
+	// 2026-12-24 "Refresh Windows Path from registry in Multi-Account launcher": https://github.com/dmitry-ai/opencode-addons/issues/19
+	if ('win32' === (options.platform || process.platform) && (options.execFileSync || options.pwshDir || options.refreshPath || original === process.env)) {
+		refreshWindowsPath(r, original, realHome, options);
 	}
 	if ('A0' === profile.id) {
 		r.USERPROFILE = realHome;
@@ -287,6 +293,40 @@ const prepareProfile = profile => {
 	}
 	ensureSkillsJunction(path.join(profile.configDir, 'skills'), profile.skillsRoot);
 	ensureInstructions(profile.configDir, listAlwaysOnRules(profile.rulesRoot), profile.rulesRoot);
+};
+// 2026-12-24 "Refresh Windows Path from registry in Multi-Account launcher": https://github.com/dmitry-ai/opencode-addons/issues/19
+/**
+ * @used-by {@link childEnvironment}
+ * @used-by {@link import('./launcher.js')}
+ */
+const refreshWindowsPath = (r, original, realHome, options = {}) => {
+	const vars = {};
+	for (const [k, v] of Object.entries(original)) {
+		if ('string' === typeof v) {
+			vars[k.toLowerCase()] = v;
+		}
+	}
+	if (realHome) {
+		vars.userprofile = realHome;
+	}
+	const run = options.execFileSync || cp.execFileSync;
+	const regKeys = ['HKLM\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Environment', 'HKCU\\Environment'];
+	const regRaw = regKeys.map(key => {
+		try {
+			return run('reg.exe', ['query', key, '/v', 'Path'], {encoding: 'utf8', timeout: 5000, windowsHide: true}).match(/^\s*Path\s+REG_(?:EXPAND_)?SZ\s+(.*)$/im)?.[1]?.trim() || '';
+		}
+		catch {
+			return '';
+		}
+	}).filter(Boolean).join(';').replace(/%([^%]+)%/g, (all, name) => vars[name.toLowerCase()] ?? all);
+	const pwshDir = options.pwshDir ?? (fs.existsSync(path.join(pwshDefaultDir, 'pwsh.exe')) ? pwshDefaultDir : '');
+	const origRaw = Object.keys(r).filter(k => /^path$/i.test(k)).map(k => {
+		const val = r[k];
+		delete r[k];
+		return val;
+	}).filter(Boolean).join(';');
+	const seen = new Set();
+	r.Path = `${regRaw};${pwshDir};${origRaw}`.split(';').map(s => s.trim()).filter(s => s && !seen.has(s.toLowerCase()) && seen.add(s.toLowerCase())).join(';');
 };
 // 2026-12-24 "Support OpenCode 2.6.7 Rune runtime and isolated profile launch in Multi-Account": https://github.com/dmitry-ai/opencode-addons/issues/21
 /**

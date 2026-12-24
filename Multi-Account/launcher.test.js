@@ -374,3 +374,25 @@ test('launch discovers opencode-desktop.exe via localAppData and spawns with Run
 		fs.rmSync(tempRoot, {recursive: true, force: true});
 	}
 });
+// 2026-12-24 "Refresh Windows Path from registry in Multi-Account launcher": https://github.com/dmitry-ai/opencode-addons/issues/19
+test('childEnvironment refreshes Windows Path from registry, expands vars, and consolidates Path case variants', () => {
+	const roaming = 'C:\\Users\\test\\AppData\\Roaming';
+	const profile = resolveProfilePaths({id: 'A7', userData: 'OpenCode-A7'}, {roaming});
+	const queries = [];
+	const execFileSync = (exe, args) => {
+		queries.push({args, exe});
+		return args[1].startsWith('HKLM\\')
+			? '\r\nHKEY_LOCAL_MACHINE\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Environment\r\n    Path    REG_EXPAND_SZ    %SystemRoot%\\system32;C:\\tools\\git\\cmd\r\n'
+			: '\r\nHKEY_CURRENT_USER\\Environment\r\n    Path    REG_EXPAND_SZ    %USERPROFILE%\\bin;C:\\tools\\git\\cmd\r\n';
+	};
+	const env = childEnvironment(profile, {
+		PATH: 'C:\\Legacy;c:\\tools\\git\\cmd',
+		Path: 'C:\\Extra',
+		SystemRoot: 'C:\\Windows',
+		USERPROFILE: 'C:\\Users\\test'
+	}, {execFileSync, platform: 'win32', pwshDir: 'C:\\Program Files\\PowerShell\\7'});
+	assert.equal(queries.length, 2);
+	assert.equal(queries[0].exe, 'reg.exe');
+	assert.equal('PATH' in env, false);
+	assert.equal(env.Path, 'C:\\Windows\\system32;C:\\tools\\git\\cmd;C:\\Users\\test\\bin;C:\\Program Files\\PowerShell\\7;C:\\Legacy;C:\\Extra');
+});

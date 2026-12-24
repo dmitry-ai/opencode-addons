@@ -7,7 +7,8 @@ const path = require('node:path');
 const test = require('node:test');
 // 2026-12-12 "Add Harness lifecycle hook plugin and unified A0.O/A6.O plugin installation": https://github.com/dmitry-ai/opencode-addons/issues/13
 // 2026-12-12 "Harden OpenCode installer worktree safety and lifecycle hook activation": https://github.com/dmitry-ai/opencode-addons/issues/14
-const {activateExistingWindow, assertSafePrepareTarget, childEnvironment, launch, prepareById, prepareProfile, spawnOptions} = require('./launcher');
+// 2026-12-24 "Support OpenCode 2.6.7 Rune runtime and isolated profile launch in Multi-Account": https://github.com/dmitry-ai/opencode-addons/issues/21
+const {activateExistingWindow, assertSafePrepareTarget, childEnvironment, launch, prepareById, prepareProfile, resolveExecutable, spawnOptions} = require('./launcher');
 const {readProfiles, resolveProfilePaths} = require('./profiles');
 test('profiles.json resolves A0 and A6 with OpenCode-A6 isolation paths', () => {
 	const roaming = path.join(os.tmpdir(), 'oc-test-roaming');
@@ -279,4 +280,97 @@ test('profiles.json resolves A7 with OpenCode-A7 isolation paths and tracked A7.
 	assert.equal(a7.desktopDir, path.join(roaming, 'OpenCode-A7', 'desktop'));
 	assert.equal(fs.existsSync(path.join(__dirname, 'A7.O.ico')), true);
 	assert.equal(fs.existsSync(path.join(__dirname, 'A7.O.png')), true);
+});
+// 2026-12-24 "Support OpenCode 2.6.7 Rune runtime and isolated profile launch in Multi-Account": https://github.com/dmitry-ai/opencode-addons/issues/21
+test('resolveExecutable prefers opencode-desktop.exe over legacy OpenCode.exe and rejects missing binaries', () => {
+	const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'oc-exe-'));
+	try {
+		const installDir = path.join(tempRoot, 'Programs', 'ai.opencode.desktop');
+		fs.mkdirSync(installDir, {recursive: true});
+		assert.throws(() => resolveExecutable({localAppData: tempRoot}), /opencode-desktop\.exe/);
+		const legacyExe = path.join(installDir, 'OpenCode.exe');
+		fs.writeFileSync(legacyExe, 'MZ', 'utf8');
+		assert.equal(resolveExecutable({localAppData: tempRoot}), legacyExe);
+		const runeExe = path.join(installDir, 'opencode-desktop.exe');
+		fs.writeFileSync(runeExe, 'MZ', 'utf8');
+		assert.equal(resolveExecutable({localAppData: tempRoot}), runeExe);
+		assert.equal(resolveExecutable({executable: legacyExe, localAppData: tempRoot}), legacyExe);
+	}
+	finally {
+		fs.rmSync(tempRoot, {recursive: true, force: true});
+	}
+});
+test('childEnvironment isolates Rune 2.6.7 and XDG vars for secondary profiles while keeping A0 clean and omitting XDG_STATE_HOME', () => {
+	const roaming = 'C:\\Users\\test\\AppData\\Roaming';
+	const inherited = {
+		ELECTRON_RUN_AS_NODE: '1',
+		HOME: 'C:\\tools\\shell\\home',
+		NODE_OPTIONS: '--require=bad.js',
+		OPENCODE_CONFIG_DIR: 'C:\\stale\\cfg',
+		OPENCODE_DESKTOP_TEST_ROOT: 'C:\\stale\\root',
+		OPENCODE_DISABLE_AUTOUPDATE: '1',
+		RUNE_DIRS_ROOT: 'C:\\stale\\rune',
+		USERPROFILE: 'C:\\Users\\test',
+		XDG_CACHE_HOME: 'C:\\stale\\cache',
+		XDG_CONFIG_HOME: 'C:\\stale\\config',
+		XDG_DATA_HOME: 'C:\\stale\\data',
+		XDG_STATE_HOME: 'C:\\stale\\state'
+	};
+	const a7 = resolveProfilePaths({id: 'A7', userData: 'OpenCode-A7'}, {roaming});
+	const secEnv = childEnvironment(a7, inherited);
+	assert.equal(secEnv.RUNE_DIRS_ROOT, path.join(roaming, 'OpenCode-A7'));
+	assert.equal(secEnv.OPENCODE_DISABLE_AUTOUPDATE, '1');
+	assert.equal(secEnv.XDG_CONFIG_HOME, path.join(roaming, 'OpenCode-A7', 'config'));
+	assert.equal(secEnv.XDG_DATA_HOME, path.join(roaming, 'OpenCode-A7', 'data'));
+	assert.equal(secEnv.XDG_CACHE_HOME, path.join(roaming, 'OpenCode-A7', 'cache'));
+	assert.equal(secEnv.OPENCODE_CONFIG_DIR, path.join(roaming, 'OpenCode-A7', 'config', 'opencode'));
+	assert.equal(secEnv.OPENCODE_DESKTOP_TEST_ROOT, path.join(roaming, 'OpenCode-A7'));
+	assert.equal(secEnv.USERPROFILE, path.join(roaming, 'OpenCode-A7', 'home'));
+	assert.equal(secEnv.XDG_STATE_HOME, undefined);
+	const a0 = resolveProfilePaths({id: 'A0', userData: null}, {home: 'C:\\Users\\test', roaming});
+	const priEnv = childEnvironment(a0, inherited);
+	assert.equal(priEnv.USERPROFILE, 'C:\\Users\\test');
+	assert.equal(priEnv.RUNE_DIRS_ROOT, undefined);
+	assert.equal(priEnv.OPENCODE_DISABLE_AUTOUPDATE, undefined);
+	assert.equal(priEnv.OPENCODE_DESKTOP_TEST_ROOT, undefined);
+	assert.equal(priEnv.OPENCODE_CONFIG_DIR, undefined);
+	assert.equal(priEnv.XDG_CONFIG_HOME, undefined);
+	assert.equal(priEnv.XDG_DATA_HOME, undefined);
+	assert.equal(priEnv.XDG_CACHE_HOME, undefined);
+	assert.equal(priEnv.XDG_STATE_HOME, undefined);
+});
+test('launch discovers opencode-desktop.exe via localAppData and spawns with Rune isolation env', async () => {
+	const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'oc-rune-launch-'));
+	try {
+		const roaming = path.join(tempRoot, 'Roaming');
+		const localAppData = path.join(tempRoot, 'Local');
+		const installDir = path.join(localAppData, 'Programs', 'ai.opencode.desktop');
+		fs.mkdirSync(installDir, {recursive: true});
+		const runeExe = path.join(installDir, 'opencode-desktop.exe');
+		fs.writeFileSync(runeExe, 'MZ', 'utf8');
+		const profilesFile = path.join(tempRoot, 'profiles.json');
+		fs.writeFileSync(profilesFile, JSON.stringify({
+			schemaVersion: 1,
+			profiles: [{id: 'A7', shortcutName: 'A7.O', userData: 'OpenCode-A7', servicePort: 28907}]
+		}), 'utf8');
+		const spawned = [];
+		const res = await launch('A7', [], {
+			activate: () => false,
+			brandWindow: () => {},
+			localAppData,
+			profilesFile,
+			roaming,
+			spawn: (exe, args, opts) => {
+				spawned.push({args, exe, opts});
+				return {pid: 7777, unref: () => {}};
+			}
+		});
+		assert.equal(res.executable, runeExe);
+		assert.equal(spawned[0].exe, runeExe);
+		assert.equal(spawned[0].opts.env.RUNE_DIRS_ROOT, path.join(roaming, 'OpenCode-A7'));
+		assert.equal(spawned[0].opts.env.OPENCODE_DISABLE_AUTOUPDATE, '1');
+	}
+	finally {
+		fs.rmSync(tempRoot, {recursive: true, force: true});
+	}
 });

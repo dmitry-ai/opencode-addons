@@ -204,3 +204,60 @@ test('opencode-addons contains zero legacy powershell.exe or WindowsPowerShell\\
 	}
 	assert.deepEqual(hits, []);
 });
+// 2026-12-24 "Support OpenCode 2.6.7 Rune runtime and isolated profile launch in Multi-Account": https://github.com/dmitry-ai/opencode-addons/issues/21
+test('harness-shell-env strips secondary Rune and XDG isolation vars while preserving Harness identity and A0 env', async () => {
+	const savedAcc = process.env.OPENCODE_ACCOUNT;
+	const savedInst = process.env.OPENCODE_INSTANCE;
+	try {
+		process.env.OPENCODE_ACCOUNT = 'A7';
+		process.env.OPENCODE_INSTANCE = 'A7.O';
+		await withHome('C:\\Users\\real', async () => {
+			const [hook] = await registerHook();
+			const event = {
+				command: 'gh status',
+				env: {
+					OPENCODE_CONFIG_DIR: 'C:\\Roaming\\OpenCode-A7\\config\\opencode',
+					OPENCODE_DESKTOP_TEST_ROOT: 'C:\\Roaming\\OpenCode-A7',
+					OPENCODE_DISABLE_AUTOUPDATE: '1',
+					OPENCODE_SESSION_ID: 'ses_777',
+					RUNE_DIRS_ROOT: 'C:\\Roaming\\OpenCode-A7',
+					USERPROFILE: 'C:\\Roaming\\OpenCode-A7\\home',
+					XDG_CACHE_HOME: 'C:\\Roaming\\OpenCode-A7\\cache',
+					XDG_CONFIG_HOME: 'C:\\Roaming\\OpenCode-A7\\config',
+					XDG_DATA_HOME: 'C:\\Roaming\\OpenCode-A7\\data'
+				}
+			};
+			hook.callback(event);
+			assert.equal(event.env.USERPROFILE, 'C:\\Users\\real');
+			assert.equal(event.env.OPENCODE_ACCOUNT, 'A7');
+			assert.equal(event.env.OPENCODE_INSTANCE, 'A7.O');
+			assert.equal(event.env.OPENCODE_DESKTOP_TEST_ROOT, 'C:\\Roaming\\OpenCode-A7');
+			assert.equal(event.env.OPENCODE_SESSION_ID, 'ses_777');
+			for (const key of ['RUNE_DIRS_ROOT', 'OPENCODE_CONFIG_DIR', 'OPENCODE_DISABLE_AUTOUPDATE', 'XDG_CONFIG_HOME', 'XDG_DATA_HOME', 'XDG_CACHE_HOME']) {
+				assert.equal(key in event.env, false, `${key} should be stripped for secondary profile shells`);
+			}
+		});
+		process.env.OPENCODE_ACCOUNT = 'A0';
+		process.env.OPENCODE_INSTANCE = 'A0.O';
+		await withHome('C:\\Users\\real', async () => {
+			const [hook] = await registerHook();
+			const event = {command: 'gh status', env: {USERPROFILE: 'C:\\Users\\real', XDG_CONFIG_HOME: 'C:\\Custom\\xdg'}};
+			hook.callback(event);
+			assert.equal(event.env.XDG_CONFIG_HOME, 'C:\\Custom\\xdg');
+		});
+	}
+	finally {
+		if (undefined === savedAcc) {
+			delete process.env.OPENCODE_ACCOUNT;
+		}
+		else {
+			process.env.OPENCODE_ACCOUNT = savedAcc;
+		}
+		if (undefined === savedInst) {
+			delete process.env.OPENCODE_INSTANCE;
+		}
+		else {
+			process.env.OPENCODE_INSTANCE = savedInst;
+		}
+	}
+});

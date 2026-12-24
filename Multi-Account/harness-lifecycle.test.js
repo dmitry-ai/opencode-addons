@@ -493,3 +493,65 @@ test('harness-lifecycle reloads fresh bridge.js exports when re-required through
 		}
 	});
 });
+// 2026-12-24 "Support OpenCode 2.6.7 Rune runtime and isolated profile launch in Multi-Account": https://github.com/dmitry-ai/opencode-addons/issues/21
+test('bridge invokeHook strips secondary Rune and XDG isolation vars while preserving Harness identity and A0 env', async () => {
+	await withTemp(async root => {
+		const a7Root = path.join(root, 'OpenCode-A7');
+		const a7CfgDir = path.join(a7Root, 'config', 'opencode');
+		const a0CfgDir = path.join(root, '.config', 'opencode');
+		fs.mkdirSync(a7CfgDir, {recursive: true});
+		fs.mkdirSync(a0CfgDir, {recursive: true});
+		fs.writeFileSync(path.join(a7CfgDir, 'harness_hook_runner.py'), '# stub\n', 'utf8');
+		fs.writeFileSync(path.join(a0CfgDir, 'harness_hook_runner.py'), '# stub\n', 'utf8');
+		const captured = [];
+		const mockSpawn = (_exe, _args, opts) => {
+			captured.push(opts.env);
+			const proc = new EventEmitter();
+			proc.stdout = new EventEmitter();
+			proc.stdin = new EventEmitter();
+			proc.stdin.end = () => {
+				queueMicrotask(() => {
+					proc.stdout.emit('data', '{"decision":"allow"}');
+					proc.emit('close', 0);
+				});
+			};
+			proc.kill = () => {};
+			return proc;
+		};
+		await bridge.invokeHook('check_rules_and_server_gate.py', {platform: 'opencode'}, {
+			env: {
+				OPENCODE_ACCOUNT: 'A7',
+				OPENCODE_CONFIG_DIR: a7CfgDir,
+				OPENCODE_DESKTOP_TEST_ROOT: a7Root,
+				OPENCODE_DISABLE_AUTOUPDATE: '1',
+				OPENCODE_INSTANCE: 'A7.O',
+				OPENCODE_ORIGINAL_USERPROFILE: root,
+				RUNE_DIRS_ROOT: a7Root,
+				USERPROFILE: path.join(a7Root, 'home'),
+				XDG_CACHE_HOME: path.join(a7Root, 'cache'),
+				XDG_CONFIG_HOME: path.join(a7Root, 'config'),
+				XDG_DATA_HOME: path.join(a7Root, 'data')
+			},
+			spawn: mockSpawn
+		});
+		const secEnv = captured[0];
+		assert.equal(secEnv.USERPROFILE, root);
+		assert.equal(secEnv.OPENCODE_ACCOUNT, 'A7');
+		assert.equal(secEnv.OPENCODE_INSTANCE, 'A7.O');
+		assert.equal(secEnv.OPENCODE_DESKTOP_TEST_ROOT, a7Root);
+		for (const key of ['RUNE_DIRS_ROOT', 'OPENCODE_CONFIG_DIR', 'OPENCODE_DISABLE_AUTOUPDATE', 'XDG_CONFIG_HOME', 'XDG_DATA_HOME', 'XDG_CACHE_HOME']) {
+			assert.equal(key in secEnv, false, `${key} should be stripped for secondary profile lifecycle hooks`);
+		}
+		await bridge.invokeHook('check_rules_and_server_gate.py', {platform: 'opencode'}, {
+			env: {
+				OPENCODE_ACCOUNT: 'A0',
+				OPENCODE_INSTANCE: 'A0.O',
+				OPENCODE_ORIGINAL_USERPROFILE: root,
+				USERPROFILE: root,
+				XDG_CONFIG_HOME: 'C:\\Custom\\xdg'
+			},
+			spawn: mockSpawn
+		});
+		assert.equal(captured[1].XDG_CONFIG_HOME, 'C:\\Custom\\xdg');
+	});
+});

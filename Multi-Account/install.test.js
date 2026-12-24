@@ -174,3 +174,66 @@ test('gitignore ignores WindowIdentity backup files and Test-ProfileIconsUpToDat
 		fs.rmSync(root, {recursive: true, force: true});
 	}
 });
+// 2026-12-24 "Support OpenCode 2.6.7 Rune runtime and isolated profile launch in Multi-Account": https://github.com/dmitry-ai/opencode-addons/issues/21
+test('install.ps1 resolves Rune opencode-desktop.exe, notification-icon.png sources, and A0.O shortcut targets', () => {
+	const root = fs.mkdtempSync(path.join(os.tmpdir(), 'oc-install-rune-'));
+	try {
+		const localAppData = path.join(root, 'Local');
+		const installDir = path.join(localAppData, 'Programs', 'ai.opencode.desktop');
+		const desktopDir = path.join(root, 'Desktop');
+		const startMenuDir = path.join(root, 'StartMenu');
+		fs.mkdirSync(path.join(installDir, 'resources'), {recursive: true});
+		fs.mkdirSync(desktopDir, {recursive: true});
+		fs.mkdirSync(startMenuDir, {recursive: true});
+		const legacyExe = path.join(installDir, 'OpenCode.exe');
+		const runeExe = path.join(installDir, 'opencode-desktop.exe');
+		const notifIcon = path.join(installDir, 'notification-icon.png');
+		const asarFile = path.join(installDir, 'resources', 'app.asar');
+		const startLnk = path.join(startMenuDir, 'OpenCode.lnk');
+		fs.writeFileSync(legacyExe, 'MZ', 'utf8');
+		fs.writeFileSync(asarFile, 'asar', 'utf8');
+		fs.writeFileSync(startLnk, 'stub', 'utf8');
+		const runPs = cmd => {
+			const res = cp.spawnSync(pwshExe, [
+				'-NoProfile',
+				'-Command',
+				`. '${installScript.replaceAll("'", "''")}'; ${cmd}`
+			], {encoding: 'utf8', env: {...process.env, LOCALAPPDATA: localAppData}, timeout: 15000, windowsHide: true});
+			assert.equal(res.status, 0, res.stderr || res.stdout);
+			return res.stdout.trim();
+		};
+		assert.equal(runPs('Resolve-OpenCodeExecutable').toLowerCase(), legacyExe.toLowerCase());
+		fs.writeFileSync(runeExe, 'MZ', 'utf8');
+		assert.equal(runPs('Resolve-OpenCodeExecutable').toLowerCase(), runeExe.toLowerCase());
+		assert.equal(runPs(`(Get-ProfileIconSourceFiles -DesktopPath '${desktopDir.replaceAll("'", "''")}' -SecondaryProfiles @()) -join '|'`).toLowerCase(), asarFile.toLowerCase());
+		fs.writeFileSync(notifIcon, 'png', 'utf8');
+		assert.equal(runPs(`(Get-ProfileIconSourceFiles -DesktopPath '${desktopDir.replaceAll("'", "''")}' -SecondaryProfiles @()) -join '|'`).toLowerCase(), notifIcon.toLowerCase());
+		const targets = runPs(`(Get-PrimaryShortcutTargets -DesktopPath '${desktopDir.replaceAll("'", "''")}' -ProgramsPath '${startMenuDir.replaceAll("'", "''")}' -ShortcutName 'A0.O') -join '|'`).split('|').map(item => item.toLowerCase());
+		assert.deepEqual(targets, [path.join(desktopDir, 'A0.O.lnk').toLowerCase(), startLnk.toLowerCase()]);
+	}
+	finally {
+		fs.rmSync(root, {recursive: true, force: true});
+	}
+});
+test('build-icon.ps1 resolves notification-icon.png before legacy resources/app.asar', () => {
+	const buildScript = path.join(__dirname, 'build-icon.ps1');
+	const root = fs.mkdtempSync(path.join(os.tmpdir(), 'oc-build-icon-'));
+	try {
+		const localAppData = path.join(root, 'Local');
+		const installDir = path.join(localAppData, 'Programs', 'ai.opencode.desktop');
+		fs.mkdirSync(installDir, {recursive: true});
+		const notifPng = path.join(installDir, 'notification-icon.png');
+		const png1x1 = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
+		fs.writeFileSync(notifPng, png1x1);
+		const res = cp.spawnSync(pwshExe, [
+			'-NoProfile',
+			'-Command',
+			`Add-Type -AssemblyName System.Drawing; . '${buildScript.replaceAll("'", "''")}'; $img = Get-OpenCodeBaseImage -InstallDir '${installDir.replaceAll("'", "''")}'; try { "$($img.Width)x$($img.Height)" } finally { $img.Dispose() }`
+		], {encoding: 'utf8', timeout: 15000, windowsHide: true});
+		assert.equal(res.status, 0, res.stderr || res.stdout);
+		assert.equal(res.stdout.trim(), '1x1');
+	}
+	finally {
+		fs.rmSync(root, {recursive: true, force: true});
+	}
+});

@@ -36,15 +36,38 @@ function Assert-CanonicalInstallRoot {
 		$cur = $parent
 	}
 }
+# 2026-12-24 "Support OpenCode 2.6.7 Rune runtime and isolated profile launch in Multi-Account": https://github.com/dmitry-ai/opencode-addons/issues/21
+function Get-PrimaryShortcutTargets {
+	param(
+		[Parameter(Mandatory = $true)][string]$DesktopPath,
+		[string]$ProgramsPath = '',
+		[string]$ShortcutName = 'A0.O'
+	)
+	$targets = [System.Collections.Generic.List[string]]::new()
+	$targets.Add((Join-Path $DesktopPath ($ShortcutName + '.lnk')))
+	if ($ProgramsPath) {
+		$startShortcut = Join-Path $ProgramsPath 'OpenCode.lnk'
+		if (Test-Path -LiteralPath $startShortcut) {
+			$targets.Add($startShortcut)
+		}
+	}
+	return $targets.ToArray()
+}
 # 2026-12-13 "Prevent Multi-Account installer from dirtying Git working tree": https://github.com/dmitry-ai/opencode-addons/issues/17
 function Get-ProfileIconSourceFiles {
 	param(
 		[Parameter(Mandatory = $true)][string]$DesktopPath,
-		[Parameter(Mandatory = $true)][object[]]$SecondaryProfiles
+		[AllowEmptyCollection()][object[]]$SecondaryProfiles = @()
 	)
 	$sources = [System.Collections.Generic.List[string]]::new()
-	$asarPath = Join-Path $env:LOCALAPPDATA 'Programs/ai.opencode.desktop/resources/app.asar'
-	if (Test-Path -LiteralPath $asarPath) {
+	# 2026-12-24 "Support OpenCode 2.6.7 Rune runtime and isolated profile launch in Multi-Account": https://github.com/dmitry-ai/opencode-addons/issues/21
+	$installDir = Join-Path $env:LOCALAPPDATA 'Programs/ai.opencode.desktop'
+	$pngPath = Join-Path $installDir 'notification-icon.png'
+	$asarPath = Join-Path $installDir 'resources/app.asar'
+	if (Test-Path -LiteralPath $pngPath) {
+		$sources.Add($pngPath)
+	}
+	elseif (Test-Path -LiteralPath $asarPath) {
 		$sources.Add($asarPath)
 	}
 	$shell = New-Object -ComObject WScript.Shell
@@ -96,6 +119,22 @@ function Invoke-WindowIdentityBuild {
 		}
 	}
 }
+# 2026-12-24 "Support OpenCode 2.6.7 Rune runtime and isolated profile launch in Multi-Account": https://github.com/dmitry-ai/opencode-addons/issues/21
+function Resolve-OpenCodeExecutable {
+	param(
+		[string]$LocalAppData = $env:LOCALAPPDATA
+	)
+	$installDir = Join-Path $LocalAppData 'Programs/ai.opencode.desktop'
+	$r = ''
+	foreach ($name in @('opencode-desktop.exe', 'OpenCode.exe')) {
+		$candidate = Join-Path $installDir $name
+		if (Test-Path -LiteralPath $candidate -PathType Leaf) {
+			$r = $candidate
+			break
+		}
+	}
+	return $r
+}
 # 2026-12-13 "Prevent Multi-Account installer from dirtying Git working tree": https://github.com/dmitry-ai/opencode-addons/issues/17
 function Test-ProfileIconsUpToDate {
 	param(
@@ -142,6 +181,13 @@ if ('.' -ne $MyInvocation.InvocationName) {
 	if (-not $desktopPath) {
 		$desktopPath = (Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Shell Folders').Desktop
 	}
+	# 2026-12-24 "Support OpenCode 2.6.7 Rune runtime and isolated profile launch in Multi-Account": https://github.com/dmitry-ai/opencode-addons/issues/21
+	$programsPath = [Environment]::GetFolderPath('Programs')
+	if (-not $programsPath) {
+		$programsPath = Join-Path $env:APPDATA 'Microsoft/Windows/Start Menu/Programs'
+	}
+	$openCodeExe = Resolve-OpenCodeExecutable
+	$exeIcon = if ($openCodeExe) { $openCodeExe + ',0' } else { '' }
 	$config = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'profiles.json') -Raw -Encoding UTF8 | ConvertFrom-Json
 	# 2026-12-13 "Prevent Multi-Account installer from dirtying Git working tree": https://github.com/dmitry-ai/opencode-addons/issues/17
 	$secondaryProfiles = @($config.profiles | Where-Object { 'A0' -ne $_.id -and $false -ne $_.enabled })
@@ -171,18 +217,40 @@ if ('.' -ne $MyInvocation.InvocationName) {
 		}
 	}
 	foreach ($profile in $config.profiles) {
-		if ('A0' -eq $profile.id -or $false -eq $profile.enabled) {
+		if ($false -eq $profile.enabled) {
 			continue
 		}
 		$baseName = if ($profile.shortcutName) { $profile.shortcutName } else { "$($profile.id).O" }
-		$shortcutPath = Join-Path $desktopPath ($baseName + '.lnk')
-		Save-UnicodeShortcut `
-			-ShortcutPath $shortcutPath `
-			-TargetPath $wscriptPath `
-			-Arguments ('"' + $launchScript + '" ' + $profile.id) `
-			-WorkingDirectory $PSScriptRoot `
-			-Description "OpenCode $($profile.id) $dash $($profile.email); Chrome $($profile.chromeShortcut); isolated account" `
-			-IconLocation ((Join-Path $PSScriptRoot ($baseName + '.ico')) + ',0')
-		Write-Output $shortcutPath
+		# 2026-12-24 "Support OpenCode 2.6.7 Rune runtime and isolated profile launch in Multi-Account": https://github.com/dmitry-ai/opencode-addons/issues/21
+		if ('A0' -eq $profile.id) {
+			foreach ($target in (Get-PrimaryShortcutTargets -DesktopPath $desktopPath -ProgramsPath $programsPath -ShortcutName $baseName)) {
+				Save-UnicodeShortcut `
+					-ShortcutPath $target `
+					-TargetPath $wscriptPath `
+					-Arguments ('"' + $launchScript + '" A0') `
+					-WorkingDirectory $PSScriptRoot `
+					-Description "OpenCode A0 $dash primary account" `
+					-IconLocation $exeIcon
+				Write-Output $target
+			}
+			$protocolKey = 'HKCU:\Software\Classes\opencode'
+			$commandKey = Join-Path $protocolKey 'shell\open\command'
+			New-Item -Path $commandKey -Force | Out-Null
+			Set-ItemProperty -Path $protocolKey -Name '(Default)' -Value 'URL:OpenCode Protocol'
+			Set-ItemProperty -Path $protocolKey -Name 'URL Protocol' -Value ''
+			Set-ItemProperty -Path $commandKey -Name '(Default)' -Value ('"' + $wscriptPath + '" "' + $launchScript + '" A0 "%1"')
+			Write-Output $commandKey
+		}
+		else {
+			$shortcutPath = Join-Path $desktopPath ($baseName + '.lnk')
+			Save-UnicodeShortcut `
+				-ShortcutPath $shortcutPath `
+				-TargetPath $wscriptPath `
+				-Arguments ('"' + $launchScript + '" ' + $profile.id) `
+				-WorkingDirectory $PSScriptRoot `
+				-Description "OpenCode $($profile.id) $dash $($profile.email); Chrome $($profile.chromeShortcut); isolated account" `
+				-IconLocation ((Join-Path $PSScriptRoot ($baseName + '.ico')) + ',0')
+			Write-Output $shortcutPath
+		}
 	}
 }

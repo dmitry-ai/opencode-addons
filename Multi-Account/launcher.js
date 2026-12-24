@@ -63,6 +63,9 @@ const brandProfileWindow = ({pid, profile}) => {
 		child.unref();
 	}
 };
+// 2026-12-24 "Support OpenCode 2.6.7 Rune runtime and isolated profile launch in Multi-Account": https://github.com/dmitry-ai/opencode-addons/issues/21
+const executableCandidates = ['opencode-desktop.exe', 'OpenCode.exe'];
+const strippedEnvPattern = /^(USERPROFILE|ELECTRON_RUN_AS_NODE|NODE_OPTIONS|OPENCODE_DESKTOP_TEST_ROOT|RUNE_DIRS_ROOT|OPENCODE_CONFIG_DIR|OPENCODE_DISABLE_AUTOUPDATE|XDG_CONFIG_HOME|XDG_DATA_HOME|XDG_CACHE_HOME|XDG_STATE_HOME)$/i;
 /**
  * @used-by {@link import('./launcher.js')}
  * @used-by {@link import('./launcher.test.js')}
@@ -72,7 +75,7 @@ const childEnvironment = (profile, original = process.env) => {
 	const realHome = original.OPENCODE_ORIGINAL_USERPROFILE || original.USERPROFILE || '';
 	const r = {...original};
 	for (const key of Object.keys(r)) {
-		if (/^(USERPROFILE|ELECTRON_RUN_AS_NODE|NODE_OPTIONS|OPENCODE_DESKTOP_TEST_ROOT)$/i.test(key)) {
+		if (strippedEnvPattern.test(key)) {
 			delete r[key];
 		}
 	}
@@ -80,8 +83,14 @@ const childEnvironment = (profile, original = process.env) => {
 		r.USERPROFILE = realHome;
 	}
 	else {
+		r.OPENCODE_CONFIG_DIR = profile.configDir;
 		r.OPENCODE_DESKTOP_TEST_ROOT = profile.profileRoot;
+		r.OPENCODE_DISABLE_AUTOUPDATE = '1';
+		r.RUNE_DIRS_ROOT = profile.profileRoot;
 		r.USERPROFILE = profile.homeDir;
+		r.XDG_CACHE_HOME = profile.xdgCacheHome;
+		r.XDG_CONFIG_HOME = profile.xdgConfigHome;
+		r.XDG_DATA_HOME = profile.xdgDataHome;
 	}
 	r.OPENCODE_ORIGINAL_USERPROFILE = realHome;
 	r.OPENCODE_ACCOUNT = profile.id;
@@ -207,10 +216,8 @@ const launch = async (id, extraArgs = [], options = {}) => {
 	if (!activated) {
 		const cleanArgs = Array.isArray(extraArgs) ? extraArgs.filter(arg => 'string' === typeof arg && arg.length) : [];
 		prepareProfile(profile);
-		const executable = options.executable || path.join(process.env.LOCALAPPDATA || '', 'Programs', 'ai.opencode.desktop', 'OpenCode.exe');
-		if (!fs.existsSync(executable)) {
-			throw Error('OpenCode is not installed at ' + executable);
-		}
+		// 2026-12-24 "Support OpenCode 2.6.7 Rune runtime and isolated profile launch in Multi-Account": https://github.com/dmitry-ai/opencode-addons/issues/21
+		const executable = resolveExecutable(options);
 		const spawnFn = options.spawn || cp.spawn;
 		const child = spawnFn(executable, cleanArgs, spawnOptions(executable, profile, options.env));
 		child.unref?.();
@@ -281,6 +288,30 @@ const prepareProfile = profile => {
 	ensureSkillsJunction(path.join(profile.configDir, 'skills'), profile.skillsRoot);
 	ensureInstructions(profile.configDir, listAlwaysOnRules(profile.rulesRoot), profile.rulesRoot);
 };
+// 2026-12-24 "Support OpenCode 2.6.7 Rune runtime and isolated profile launch in Multi-Account": https://github.com/dmitry-ai/opencode-addons/issues/21
+/**
+ * @used-by {@link import('./launcher.js')}
+ * @used-by {@link import('./launcher.test.js')}
+ * @used-by {@link launch}
+ */
+const resolveExecutable = (options = {}) => {
+	let r;
+	if (options.executable) {
+		if (!fs.existsSync(options.executable)) {
+			throw Error('OpenCode is not installed at ' + options.executable);
+		}
+		r = options.executable;
+	}
+	else {
+		const installDir = path.join(options.localAppData || process.env.LOCALAPPDATA || '', 'Programs', 'ai.opencode.desktop');
+		const candidates = executableCandidates.map(name => path.join(installDir, name));
+		r = candidates.find(candidate => fs.existsSync(candidate));
+		if (!r) {
+			throw Error('OpenCode is not installed at ' + candidates[0]);
+		}
+	}
+	return r;
+};
 /**
  * @used-by {@link import('./launcher.js')}
  * @used-by {@link import('./launcher.test.js')}
@@ -304,4 +335,4 @@ if (module === require.main) {
 		process.exitCode = 1;
 	});
 }
-module.exports = {activateExistingWindow, assertSafePrepareTarget, brandProfileWindow, childEnvironment, ensureServicePort, ensureSkillsJunction, launch, prepareById, prepareProfile, spawnOptions};
+module.exports = {activateExistingWindow, assertSafePrepareTarget, brandProfileWindow, childEnvironment, ensureServicePort, ensureSkillsJunction, launch, prepareById, prepareProfile, resolveExecutable, spawnOptions};

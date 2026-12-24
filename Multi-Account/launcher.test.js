@@ -260,3 +260,23 @@ test('assertSafePrepareTarget blocks live host profile roots from worktrees and 
 		fs.rmSync(root, {recursive: true, force: true});
 	}
 });
+// 2026-12-24 "Register OpenCode Multi-Account profile A7.O for Antigravity A7": https://github.com/dmitry-ai/opencode-addons/issues/20
+test('profiles.json resolves A7 with OpenCode-A7 isolation paths and tracked A7.O icon assets', () => {
+	const roaming = path.join(os.tmpdir(), 'oc-test-roaming');
+	const profiles = readProfiles({roaming});
+	const a7 = profiles.find(item => 'A7' === item.id);
+	assert.ok(a7);
+	assert.equal(a7.shortcutName, 'A7.O');
+	assert.equal(a7.userData, 'OpenCode-A7');
+	assert.equal(a7.email, 'admin7@mage2.pro');
+	assert.equal(a7.chromeShortcut, '7');
+	assert.equal(a7.servicePort, 28907);
+	assert.equal(a7.profileRoot, path.join(roaming, 'OpenCode-A7'));
+	assert.equal(a7.homeDir, path.join(roaming, 'OpenCode-A7', 'home'));
+	assert.equal(a7.xdgConfigHome, path.join(roaming, 'OpenCode-A7', 'config'));
+	assert.equal(a7.xdgDataHome, path.join(roaming, 'OpenCode-A7', 'data'));
+	assert.equal(a7.xdgStateHome, path.join(roaming, 'OpenCode-A7', 'state'));
+	assert.equal(a7.desktopDir, path.join(roaming, 'OpenCode-A7', 'desktop'));
+	assert.equal(fs.existsSync(path.join(__dirname, 'A7.O.ico')), true);
+	assert.equal(fs.existsSync(path.join(__dirname, 'A7.O.png')), true);
+});

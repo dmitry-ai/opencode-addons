@@ -16,5 +16,13 @@
 			,"chromeShortcut": "6"
 			,"servicePort": 28906
 		}
+		,{
+			"id": "A7"
+			,"shortcutName": "A7.O"
+			,"userData": "OpenCode-A7"
+			,"email": "admin7@mage2.pro"
+			,"chromeShortcut": "7"
+			,"servicePort": 28907
+		}
 	]
 }

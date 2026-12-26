@@ -8,7 +8,6 @@ const legacyDesktopFiles = new Set(['drafts.sqlite', 'drafts.sqlite-shm', 'draft
 const primaryPipePattern = /^rune-instance-\d+-[^-]+-anomaly\.opencode-rune$/i;
 const strippedMigrationEnv = /^(APPDATA$|LOCALAPPDATA$|USERPROFILE$|OPENCODE_|RUNE_|XDG_|ELECTRON_RUN_AS_NODE$|NODE_OPTIONS$)/i;
 /**
- * @used-by {@link import('./rune-migration.js')}
  * @used-by {@link migrateLegacyProfile}
  */
 const buildMigrationEnv = (roamingDir, localDir, homeDir, original = process.env) => {
@@ -28,7 +27,6 @@ const buildMigrationEnv = (roamingDir, localDir, homeDir, original = process.env
 };
 // 2026-12-24 "Automate OpenCode Multi-Instance update workflow": https://github.com/dmitry-ai/opencode-addons/issues/24
 /**
- * @used-by {@link import('./rune-migration.js')}
  * @used-by {@link import('./rune-migration.test.js')}
  * @used-by {@link import('./update.js').runUpdate}
  * @used-by {@link import('./update.js')}
@@ -46,7 +44,6 @@ const hasLegacyElectronState = profile => {
 	return r;
 };
 /**
- * @used-by {@link import('./rune-migration.js')}
  * @used-by {@link import('./rune-migration.test.js')}
  * @used-by {@link migrateLegacyProfile}
  */
@@ -65,7 +62,6 @@ const isPrimaryRunePipeActive = (options = {}) => {
 	return r;
 };
 /**
- * @used-by {@link import('./rune-migration.js')}
  * @used-by {@link migrateLegacyProfile}
  * @used-by {@link terminateChild}
  */
@@ -79,7 +75,6 @@ const killWindowsTree = pid => {
 /**
  * @used-by {@link import('./launcher.js').launch}
  * @used-by {@link import('./launcher.js')}
- * @used-by {@link import('./rune-migration.js')}
  * @used-by {@link import('./rune-migration.test.js')}
  * @used-by {@link import('./update.js')}
  * @used-by {@link import('./update.js')} (migratePendingProfiles)
@@ -162,7 +157,6 @@ const migrateLegacyProfile = async (profile, executable, options = {}) => {
 	return r;
 };
 /**
- * @used-by {@link import('./rune-migration.js')}
  * @used-by {@link migrateLegacyProfile}
  */
 const publishMigratedDb = (generatedDir, targetDir) => {
@@ -197,7 +191,6 @@ const publishMigratedDb = (generatedDir, targetDir) => {
 	return targetDb;
 };
 /**
- * @used-by {@link import('./rune-migration.js')}
  * @used-by {@link migrateLegacyProfile}
  */
 const removeTempDir = async dir => {
@@ -212,14 +205,12 @@ const removeTempDir = async dir => {
 	}
 };
 /**
- * @used-by {@link import('./rune-migration.js')}
  * @used-by {@link migrateLegacyProfile}
  * @used-by {@link removeTempDir}
  * @used-by {@link terminateChild}
  */
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 /**
- * @used-by {@link import('./rune-migration.js')}
  * @used-by {@link import('./rune-migration.test.js')}
  * @used-by {@link migrateLegacyProfile}
  */
@@ -238,7 +229,6 @@ const stageLegacyDirectory = (profile, legacyDir) => {
 	}
 };
 /**
- * @used-by {@link import('./rune-migration.js')}
  * @used-by {@link migrateLegacyProfile}
  */
 const terminateChild = async (proc, childState, options = {}) => {

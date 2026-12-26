@@ -10,7 +10,6 @@ const {readProfiles} = require('./profiles');
 const {migrateLegacyProfile} = require('./rune-migration');
 // 2026-12-12 "Activate an open profile window instead of spawning a second OpenCode process": https://github.com/dmitry-ai/opencode-addons/issues/7
 /**
- * @used-by {@link import('./launcher.js')}
  * @used-by {@link import('./launcher.test.js')}
  * @used-by {@link launch}
  * @uses Multi-Account/WindowIdentity.cs
@@ -24,7 +23,6 @@ const activateExistingWindow = ({helper = path.join(__dirname, 'WindowIdentity.e
 };
 // 2026-12-12 "Harden OpenCode installer worktree safety and lifecycle hook activation": https://github.com/dmitry-ai/opencode-addons/issues/14
 /**
- * @used-by {@link import('./launcher.js')}
  * @used-by {@link import('./launcher.test.js')}
  * @used-by {@link prepareProfile}
  */
@@ -40,7 +38,6 @@ const assertSafePrepareTarget = (profile, scriptDir = __dirname) => {
 };
 // 2026-12-12 "Implement Multi-Account support for OpenCode profile A6": https://github.com/dmitry-ai/opencode-addons/issues/2
 /**
- * @used-by {@link import('./launcher.js')}
  * @used-by {@link launch}
  * @uses Multi-Account/WindowIdentity.cs
  */
@@ -71,7 +68,6 @@ const executableCandidates = ['opencode-desktop.exe', 'OpenCode.exe'];
 const pwshDefaultDir = 'C:\\Program Files\\PowerShell\\7';
 const strippedEnvPattern = /^(USERPROFILE|ELECTRON_RUN_AS_NODE|NODE_OPTIONS|OPENCODE_DESKTOP_TEST_ROOT|RUNE_DIRS_ROOT|OPENCODE_CONFIG_DIR|OPENCODE_DISABLE_AUTOUPDATE|XDG_CONFIG_HOME|XDG_DATA_HOME|XDG_CACHE_HOME|XDG_STATE_HOME)$/i;
 /**
- * @used-by {@link import('./launcher.js')}
  * @used-by {@link import('./launcher.test.js')}
  * @used-by {@link spawnOptions}
  */
@@ -107,7 +103,6 @@ const childEnvironment = (profile, original = process.env, options = {}) => {
 	return r;
 };
 /**
- * @used-by {@link import('./launcher.js')}
  * @used-by {@link prepareProfile}
  */
 const ensureServicePort = (configDir, port) => {
@@ -129,7 +124,6 @@ const ensureServicePort = (configDir, port) => {
 	}
 };
 /**
- * @used-by {@link import('./launcher.js')}
  * @used-by {@link prepareProfile}
  */
 const ensureSkillsJunction = (targetDir, sourceDir) => {
@@ -156,7 +150,6 @@ const ensureSkillsJunction = (targetDir, sourceDir) => {
 // 2026-12-12 "Harden OpenCode installer worktree safety and lifecycle hook activation": https://github.com/dmitry-ai/opencode-addons/issues/14
 /**
  * @used-by {@link assertSafePrepareTarget}
- * @used-by {@link import('./launcher.js')}
  * @used-by {@link import('./update.js').assertSafeUpdateTarget}
  * @used-by {@link import('./update.js')}
  */
@@ -191,7 +184,6 @@ const isLinkedWorktreeDir = dir => {
 };
 /**
  * @used-by {@link assertSafePrepareTarget}
- * @used-by {@link import('./launcher.js')}
  * @used-by {@link import('./update.js').assertSafeUpdateTarget}
  * @used-by {@link import('./update.js')}
  */
@@ -276,7 +268,6 @@ const prepareById = (id, options = {}) => {
 	return {configDir: profile.configDir, id: profile.id, rulesRoot: profile.rulesRoot, skillsRoot: profile.skillsRoot};
 };
 /**
- * @used-by {@link import('./launcher.js')}
  * @used-by {@link import('./launcher.test.js')}
  * @used-by {@link import('./profile-config.test.js')}
  * @used-by {@link import('./shell-env.test.js')}
@@ -313,7 +304,6 @@ const prepareProfile = profile => {
 // 2026-12-24 "Refresh Windows Path from registry in Multi-Account launcher": https://github.com/dmitry-ai/opencode-addons/issues/19
 /**
  * @used-by {@link childEnvironment}
- * @used-by {@link import('./launcher.js')}
  */
 const refreshWindowsPath = (r, original, realHome, options = {}) => {
 	const vars = {};
@@ -346,7 +336,6 @@ const refreshWindowsPath = (r, original, realHome, options = {}) => {
 };
 // 2026-12-24 "Support OpenCode 2.6.7 Rune runtime and isolated profile launch in Multi-Account": https://github.com/dmitry-ai/opencode-addons/issues/21
 /**
- * @used-by {@link import('./launcher.js')}
  * @used-by {@link import('./launcher.test.js')}
  * @used-by {@link import('./update.js').runUpdate}
  * @used-by {@link import('./update.js')}
@@ -371,7 +360,6 @@ const resolveExecutable = (options = {}) => {
 	return r;
 };
 /**
- * @used-by {@link import('./launcher.js')}
  * @used-by {@link import('./launcher.test.js')}
  * @used-by {@link launch}
  */

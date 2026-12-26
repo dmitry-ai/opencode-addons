@@ -13,7 +13,6 @@ const configFile = path.join(__dirname, 'profiles.json');
  * @used-by {@link import('./launcher.js')}
  * @used-by {@link import('./launcher.test.js')}
  * @used-by {@link import('./profile-config.test.js')}
- * @used-by {@link import('./profiles.js')}
  * @used-by {@link import('./update.js').runUpdate}
  * @used-by {@link import('./update.js')}
  */
@@ -39,7 +38,6 @@ const readProfiles = (options = {}) => {
 /**
  * @used-by {@link import('./launcher.test.js')}
  * @used-by {@link import('./profile-config.test.js')}
- * @used-by {@link import('./profiles.js')}
  * @used-by {@link import('./rune-migration.test.js')}
  * @used-by {@link import('./shell-env.test.js')}
  * @used-by {@link readProfiles}

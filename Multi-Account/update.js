@@ -19,7 +19,6 @@ const versionFileName = 'opencode-cli.version';
 /**
  * @used-by {@link ensureVerifiedInstaller}
  * @used-by {@link fetchReleaseManifest}
- * @used-by {@link import('./update.js')}
  */
 const assertOfficialUrl = (rawUrl, label) => {
 	let parsed;
@@ -38,7 +37,6 @@ const assertOfficialUrl = (rawUrl, label) => {
 	return parsed.toString();
 };
 /**
- * @used-by {@link import('./update.js')}
  * @used-by {@link import('./update.test.js')}
  * @used-by {@link runUpdate}
  */
@@ -50,7 +48,6 @@ const assertSafeUpdateTarget = (scriptDir, localAppData, roaming) => {
 	}
 };
 /**
- * @used-by {@link import('./update.js')}
  * @used-by {@link import('./update.test.js')}
  * @used-by {@link runUpdate}
  */
@@ -70,7 +67,6 @@ const buildCleanHostEnv = (original = process.env, options = {}) => {
 	return r;
 };
 /**
- * @used-by {@link import('./update.js')}
  * @used-by {@link import('./update.test.js')}
  * @used-by {@link runUpdate}
  */
@@ -100,7 +96,6 @@ const compareVersions = (left, right) => {
 	return r;
 };
 /**
- * @used-by {@link import('./update.js')}
  * @used-by {@link runUpdate}
  */
 const defaultRunInstallScript = (scriptPath, env, options = {}) => {
@@ -120,7 +115,6 @@ const defaultRunInstallScript = (scriptPath, env, options = {}) => {
 	}
 };
 /**
- * @used-by {@link import('./update.js')}
  * @used-by {@link runUpdate}
  */
 const defaultRunInstaller = (installerPath, args, env) => {
@@ -139,7 +133,6 @@ const defaultRunInstaller = (installerPath, args, env) => {
 	}
 };
 /**
- * @used-by {@link import('./update.js')}
  * @used-by {@link import('./update.test.js')}
  * @used-by {@link runUpdate}
  */
@@ -177,7 +170,6 @@ const ensureVerifiedInstaller = async ({fetchImpl = globalThis.fetch, localAppDa
 	return r;
 };
 /**
- * @used-by {@link import('./update.js')}
  * @used-by {@link import('./update.test.js')}
  * @used-by {@link runUpdate}
  */
@@ -212,12 +204,10 @@ const fetchReleaseManifest = async (options = {}) => {
 };
 /**
  * @used-by {@link ensureVerifiedInstaller}
- * @used-by {@link import('./update.js')}
  * @used-by {@link import('./update.test.js')}
  */
 const hashFileSha256 = filePath => crypto.createHash('sha256').update(fs.readFileSync(filePath)).digest('hex');
 /**
- * @used-by {@link import('./update.js')}
  * @used-by {@link import('./update.test.js')}
  * @used-by {@link runUpdate}
  */
@@ -237,7 +227,6 @@ const listRunningOpenCodeProcesses = (options = {}) => {
 	return [...pids].sort((a, b) => a - b);
 };
 /**
- * @used-by {@link import('./update.js')}
  * @used-by {@link runUpdate}
  */
 const migratePendingProfiles = async ({cleanEnv, executable, migrateLegacy, profiles}) => {
@@ -287,7 +276,6 @@ const parseArguments = args => {
 };
 /**
  * @used-by {@link compareVersions}
- * @used-by {@link import('./update.js')}
  */
 const parseVersionParts = raw => {
 	const cleaned = String(raw || '').trim().replace(/^v/i, '');
@@ -301,7 +289,6 @@ const parseVersionParts = raw => {
 	};
 };
 /**
- * @used-by {@link import('./update.js')}
  * @used-by {@link import('./update.test.js')}
  * @used-by {@link runUpdate}
  */
@@ -319,7 +306,6 @@ const readInstalledVersion = (options = {}) => {
 };
 /**
  * @used-by {@link defaultRunInstallScript}
- * @used-by {@link import('./update.js')}
  */
 const resolvePwshExecutable = (options = {}) => {
 	const programFiles = options.programFiles || process.env.ProgramFiles || 'C:\\Program Files';

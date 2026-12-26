@@ -11,7 +11,6 @@ const cachedScriptsDirs = new Map();
 const isolationEnvKeys = new Set(['OPENCODE_CONFIG_DIR', 'OPENCODE_DISABLE_AUTOUPDATE', 'RUNE_DIRS_ROOT', 'XDG_CACHE_HOME', 'XDG_CONFIG_HOME', 'XDG_DATA_HOME']);
 const trackedMarkers = ['\ua616', '\ua66e', '.agents', path.join('_', '\ua616'), path.join('_', '\ua66e')];
 /**
- * @used-by {@link import('./bridge.js')}
  * @used-by {@link import('./index.js')} (loadBridge)
  */
 const extractInjectedMessage = response => {
@@ -33,7 +32,6 @@ const extractInjectedMessage = response => {
 };
 /**
  * @used-by {@link import('../../harness-lifecycle.test.js')}
- * @used-by {@link import('./bridge.js')}
  * @used-by {@link import('./index.js')} (loadBridge)
  */
 const extractJournalTitle = text => {
@@ -42,7 +40,6 @@ const extractJournalTitle = text => {
 };
 // 2026-12-12 "Harden OpenCode installer worktree safety and lifecycle hook activation": https://github.com/dmitry-ai/opencode-addons/issues/14
 /**
- * @used-by {@link import('./bridge.js')}
  * @used-by {@link mapToolCalls}
  * @used-by {@link mapToolCall}
  */
@@ -72,7 +69,6 @@ const extractPatchTargets = (patchText, cwd) => {
 };
 /**
  * @used-by {@link import('../../harness-lifecycle.test.js')}
- * @used-by {@link import('./bridge.js')}
  * @used-by {@link import('./index.js')} (loadBridge)
  */
 const invokeHook = async (scriptName, payload, options = {}) => {
@@ -109,7 +105,6 @@ const invokeHook = async (scriptName, payload, options = {}) => {
 };
 /**
  * @used-by {@link import('../../harness-lifecycle.test.js')}
- * @used-by {@link import('./bridge.js')}
  * @used-by {@link import('./index.js')} (loadBridge)
  */
 const isTrackedWorkspace = dir => {
@@ -132,7 +127,6 @@ const isTrackedWorkspace = dir => {
 };
 /**
  * @used-by {@link import('../../harness-lifecycle.test.js')}
- * @used-by {@link import('./bridge.js')}
  * @used-by {@link mapToolCalls}
  */
 const mapToolCall = (tool, input, cwd = '') => {
@@ -190,7 +184,6 @@ const mapToolCall = (tool, input, cwd = '') => {
 // 2026-12-12 "Harden OpenCode installer worktree safety and lifecycle hook activation": https://github.com/dmitry-ai/opencode-addons/issues/14
 /**
  * @used-by {@link import('../../harness-lifecycle.test.js')}
- * @used-by {@link import('./bridge.js')}
  * @used-by {@link import('./index.js')} (loadBridge)
  */
 const mapToolCalls = (tool, input, cwd = '') => {
@@ -207,7 +200,6 @@ const mapToolCalls = (tool, input, cwd = '') => {
 	return r;
 };
 /**
- * @used-by {@link import('./bridge.js')}
  * @used-by {@link mapToolCall}
  */
 const normalizeQuestions = rawQuestions => (Array.isArray(rawQuestions) ? rawQuestions : []).map(item => {
@@ -228,7 +220,6 @@ const normalizeQuestions = rawQuestions => (Array.isArray(rawQuestions) ? rawQue
 });
 // 2026-12-12 "Harden OpenCode installer worktree safety and lifecycle hook activation": https://github.com/dmitry-ai/opencode-addons/issues/14
 /**
- * @used-by {@link import('./bridge.js')}
  * @used-by {@link invokeHook}
  */
 const resolveHookCommand = (scriptName, configDir, env = process.env, prefixArgs = [], options = {}) => {
@@ -248,7 +239,6 @@ const resolveHookCommand = (scriptName, configDir, env = process.env, prefixArgs
 	return r;
 };
 /**
- * @used-by {@link import('./bridge.js')}
  * @used-by {@link invokeHook}
  */
 const resolvePythonPrefixArgs = (childEnv, signal) => {
@@ -316,7 +306,6 @@ const resolvePythonPrefixArgs = (childEnv, signal) => {
 };
 /**
  * @used-by {@link import('../../harness-lifecycle.test.js')}
- * @used-by {@link import('./bridge.js')}
  * @used-by {@link import('./index.js')} (loadBridge)
  * @used-by {@link invokeHook}
  */
@@ -336,7 +325,6 @@ const resolveRuntimeIdentity = (env = process.env) => {
 	return {account, configDir, dbPath, instance};
 };
 /**
- * @used-by {@link import('./bridge.js')}
  * @used-by {@link resolveHookCommand}
  * @uses {@link import('../../harness-paths.js').resolveTemplate}
  */
@@ -360,7 +348,6 @@ const resolveScriptsDir = env => {
 	return r;
 };
 /**
- * @used-by {@link import('./bridge.js')}
  * @used-by {@link import('./index.js')} (loadBridge)
  */
 const sameDirectory = (left, right) => {
@@ -371,7 +358,6 @@ const sameDirectory = (left, right) => {
 	return r;
 };
 /**
- * @used-by {@link import('./bridge.js')}
  * @used-by {@link invokeHook}
  */
 const spawnHookJson = (spawnFn, cmd, payload, childEnv, timeoutMs, signal) => new Promise(resolve => {
@@ -448,7 +434,6 @@ const spawnHookJson = (spawnFn, cmd, payload, childEnv, timeoutMs, signal) => ne
 });
 // 2026-12-24 "Support OpenCode 2.6.7 Rune runtime and isolated profile launch in Multi-Account": https://github.com/dmitry-ai/opencode-addons/issues/21
 /**
- * @used-by {@link import('./bridge.js')}
  * @used-by {@link invokeHook}
  */
 const stripProfileIsolationEnv = env => {

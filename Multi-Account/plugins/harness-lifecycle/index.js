@@ -7,7 +7,6 @@ const path = require('node:path');
 const maxCacheEntries = 256;
 /**
  * @used-by {@link createSetup}
- * @used-by {@link import('./index.js')}
  * @used-by {@link readSessionInfo}
  */
 const boundedSet = (map, key, value) => {
@@ -24,7 +23,6 @@ const boundedSet = (map, key, value) => {
 };
 /**
  * @used-by {@link import('../../harness-lifecycle.test.js')}
- * @used-by {@link import('./index.js')}
  */
 const createSetup = (options = {}) => async ctx => {
 	const env = options.env ?? process.env;
@@ -204,7 +202,6 @@ const loadBridge = () => {
 };
 /**
  * @used-by {@link createSetup}
- * @used-by {@link import('./index.js')}
  */
 const readSessionInfo = async (ctx, sessionID, cache) => {
 	let r = cache ? (cache.get(sessionID) ?? null) : null;
@@ -225,7 +222,6 @@ const readSessionInfo = async (ctx, sessionID, cache) => {
 };
 /**
  * @used-by {@link createSetup}
- * @used-by {@link import('./index.js')}
  */
 const sessionDirectory = (info, ctx) => info?.location?.directory || info?.directory || ctx.location?.directory || '';
 const {extractInjectedMessage, extractJournalTitle, invokeHook, isTrackedWorkspace, mapToolCalls, resolveRuntimeIdentity, sameDirectory} = loadBridge();

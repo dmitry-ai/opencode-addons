@@ -6,12 +6,10 @@ const alwaysOn = /^trigger:\s*always_on\s*$/m;
 const frontmatter = /^\uFEFF?---\r?\n([\s\S]*?)\r?\n---/;
 /**
  * @used-by {@link ensureInstructions}
- * @used-by {@link import('./profile-config.js')}
  */
 const configFile = configDir => ['opencode.jsonc', 'opencode.json'].map(name => path.join(configDir, name)).find(file => fs.existsSync(file)) ?? path.join(configDir, 'opencode.jsonc');
 // 2026-12-12 "Support comment-preserving JSONC updates in profile-config.js": https://github.com/dmitry-ai/opencode-addons/issues/11
 /**
- * @used-by {@link import('./profile-config.js')}
  * @used-by {@link patchInstructionsText}
  */
 const detectIndent = source => {
@@ -21,7 +19,6 @@ const detectIndent = source => {
 /**
  * @used-by {@link import('./launcher.js').prepareProfile}
  * @used-by {@link import('./launcher.js')}
- * @used-by {@link import('./profile-config.js')}
  * @used-by {@link import('./profile-config.test.js')}
  */
 const ensureInstructions = (configDir, ruleFiles, rulesRoot) => {
@@ -45,7 +42,6 @@ const ensureInstructions = (configDir, ruleFiles, rulesRoot) => {
 };
 // 2026-12-12 "Support comment-preserving JSONC updates in profile-config.js": https://github.com/dmitry-ai/opencode-addons/issues/11
 /**
- * @used-by {@link import('./profile-config.js')}
  * @used-by {@link patchInstructionsText}
  */
 const findInstructionsSpan = tokens => {
@@ -70,7 +66,6 @@ const findInstructionsSpan = tokens => {
 };
 // 2026-12-12 "Support comment-preserving JSONC updates in profile-config.js": https://github.com/dmitry-ai/opencode-addons/issues/11
 /**
- * @used-by {@link import('./profile-config.js')}
  * @used-by {@link patchInstructionsText}
  */
 const formatArray = (values, indent, eol) => {
@@ -78,7 +73,6 @@ const formatArray = (values, indent, eol) => {
 	return values.length ? `[${eol}${items}${eol}${indent}]` : '[]';
 };
 /**
- * @used-by {@link import('./profile-config.js')}
  * @used-by {@link listAlwaysOnRules}
  */
 const isAlwaysOn = file => {
@@ -88,7 +82,6 @@ const isAlwaysOn = file => {
 /**
  * @used-by {@link import('./launcher.js').prepareProfile}
  * @used-by {@link import('./launcher.js')}
- * @used-by {@link import('./profile-config.js')}
  * @used-by {@link import('./profile-config.test.js')}
  */
 const listAlwaysOnRules = rulesRoot => rulesRoot && fs.existsSync(rulesRoot)
@@ -97,7 +90,6 @@ const listAlwaysOnRules = rulesRoot => rulesRoot && fs.existsSync(rulesRoot)
 // 2026-12-12 "Support comment-preserving JSONC updates in profile-config.js": https://github.com/dmitry-ai/opencode-addons/issues/11
 /**
  * @used-by {@link ensureInstructions}
- * @used-by {@link import('./profile-config.js')}
  */
 const patchInstructionsText = (raw, tokens, values) => {
 	const eol = raw.includes('\r\n') ? '\r\n' : '\n';
@@ -130,7 +122,6 @@ const patchInstructionsText = (raw, tokens, values) => {
 // 2026-12-12 "Support comment-preserving JSONC updates in profile-config.js": https://github.com/dmitry-ai/opencode-addons/issues/11
 /**
  * @used-by {@link ensureInstructions}
- * @used-by {@link import('./profile-config.js')}
  */
 const readConfig = file => {
 	let r = {config: {}, raw: null, tokens: []};
@@ -154,7 +145,6 @@ const readConfig = file => {
 };
 // 2026-12-12 "Support comment-preserving JSONC updates in profile-config.js": https://github.com/dmitry-ai/opencode-addons/issues/11
 /**
- * @used-by {@link import('./profile-config.js')}
  * @used-by {@link tokenizeJsonc}
  */
 const readStringEnd = (source, start) => {
@@ -180,7 +170,6 @@ const readStringEnd = (source, start) => {
 };
 // 2026-12-12 "Support comment-preserving JSONC updates in profile-config.js": https://github.com/dmitry-ai/opencode-addons/issues/11
 /**
- * @used-by {@link import('./profile-config.js')}
  * @used-by {@link readConfig}
  */
 const tokenizeJsonc = source => {
@@ -224,14 +213,12 @@ const tokenizeJsonc = source => {
 };
 // 2026-12-12 "Support comment-preserving JSONC updates in profile-config.js": https://github.com/dmitry-ai/opencode-addons/issues/11
 /**
- * @used-by {@link import('./profile-config.js')}
  * @used-by {@link readConfig}
  */
 const tokensToJson = tokens => tokens.filter((tok, idx) => !(',' === tok.text && ('}' === tokens[idx + 1]?.text || ']' === tokens[idx + 1]?.text))).map(tok => tok.text).join(' ');
 // 2026-12-12 "Support comment-preserving JSONC updates in profile-config.js": https://github.com/dmitry-ai/opencode-addons/issues/11
 /**
  * @used-by {@link findInstructionsSpan}
- * @used-by {@link import('./profile-config.js')}
  */
 const valueEndIndex = (tokens, startIdx) => {
 	let r = startIdx;

@@ -8,7 +8,6 @@ const ISOLATION_ENV_KEYS = new Set(['OPENCODE_CONFIG_DIR', 'OPENCODE_DISABLE_AUT
 const PWSH_BIN = 'C:\\Program Files\\PowerShell\\7';
 /**
  * @used-by {@link applyWindowsShell}
- * @used-by {@link import('./index.js')}
  */
 const normalizePathEntry = value => value.replace(/[\\/]+$/, '').toLowerCase();
 /**
@@ -34,6 +33,10 @@ const stripProfileIsolationEnv = env => {
 		}
 	}
 };
+/**
+ * @uses {@link applyWindowsShell}
+ * @uses {@link stripProfileIsolationEnv}
+ */
 module.exports = {
 	id: 'harness.shell-env',
 	setup: async ctx => {

@@ -24,6 +24,11 @@ public class WindowIdentity {
 	private static extern bool IsWindowVisible(IntPtr hWnd);
 	[DllImport("user32.dll")]
 	private static extern bool IsIconic(IntPtr hWnd);
+	// 2026-12-27
+	// "Suppress Windows taskbar progress animation across all OpenCode profiles":
+	// https://github.com/dmitry-ai/opencode-addons/issues/26
+	[DllImport("user32.dll")]
+	private static extern bool IsWindow(IntPtr hWnd);
 	[DllImport("user32.dll")]
 	private static extern IntPtr GetWindow(IntPtr hWnd, uint command);
 	[DllImport("user32.dll", SetLastError = true)]
@@ -91,6 +96,181 @@ public class WindowIdentity {
 		[PreserveSig] int SetValue(ref PROPERTYKEY key, ref PROPVARIANT pv);
 		[PreserveSig] int Commit();
 	}
+	// 2026-12-27
+	// "Suppress Windows taskbar progress animation across all OpenCode profiles":
+	// https://github.com/dmitry-ai/opencode-addons/issues/26
+	[ComImport, Guid("ea1afb91-9e28-4b86-90e9-9e9f8a5eefaf"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+	private interface ITaskbarList3 {
+		[PreserveSig] int HrInit();
+		[PreserveSig] int AddTab(IntPtr hwnd);
+		[PreserveSig] int DeleteTab(IntPtr hwnd);
+		[PreserveSig] int ActivateTab(IntPtr hwnd);
+		[PreserveSig] int SetActiveAlt(IntPtr hwnd);
+		[PreserveSig] int MarkFullscreenWindow(IntPtr hwnd, [MarshalAs(UnmanagedType.Bool)] bool fFullscreen);
+		[PreserveSig] int SetProgressValue(IntPtr hwnd, ulong ullCompleted, ulong ullTotal);
+		[PreserveSig] int SetProgressState(IntPtr hwnd, int tbpFlags);
+	}
+	// 2026-12-27
+	// "Suppress Windows taskbar progress animation across all OpenCode profiles":
+	// https://github.com/dmitry-ai/opencode-addons/issues/26
+	[ComImport, Guid("56fdf344-fd6d-11d0-958a-006097c9a090"), ClassInterface(ClassInterfaceType.None)]
+	private class TaskbarList {
+	}
+	// 2026-12-27
+	// "Suppress Windows taskbar progress animation across all OpenCode profiles":
+	// https://github.com/dmitry-ai/opencode-addons/issues/26
+	private interface IProfileWindowStrategy : IDisposable {
+		void Apply(IntPtr hwnd, bool periodicCheck);
+		void Initialize();
+		int ResolveFallbackProcessId(IntPtr desktop);
+	}
+	// 2026-12-27
+	// "Suppress Windows taskbar progress animation across all OpenCode profiles":
+	// https://github.com/dmitry-ai/opencode-addons/issues/26
+	private sealed class BrandedWindowStrategy : IProfileWindowStrategy {
+		private readonly string appId;
+		private readonly string displayName;
+		private readonly string iconPath;
+		private readonly string prefix;
+		private readonly string relaunch;
+		private readonly HashSet<IntPtr> styled = new HashSet<IntPtr>();
+		private IntPtr big = IntPtr.Zero;
+		private IntPtr small = IntPtr.Zero;
+		public BrandedWindowStrategy(string profileId, string iconPath, string relaunch) {
+			appId = "Anomaly.OpenCode." + profileId;
+			displayName = "OpenCode " + profileId;
+			this.iconPath = iconPath;
+			prefix = "[" + profileId + "] ";
+			this.relaunch = relaunch;
+		}
+		public void Apply(IntPtr hwnd, bool periodicCheck) {
+			bool hasIcons = IntPtr.Zero != big && IntPtr.Zero != small;
+			if (!hasIcons) {
+				if (!styled.Contains(hwnd)) {
+					EnsureWindowAppId(hwnd, appId);
+					styled.Add(hwnd);
+				}
+			}
+			else if (!styled.Contains(hwnd) || periodicCheck) {
+				UIntPtr current;
+				IntPtr res = SendMessageTimeout(hwnd, WM_GETICON, (UIntPtr)ICON_SMALL, IntPtr.Zero, SMTO_ABORTIFHUNG, 500, out current);
+				if (!styled.Contains(hwnd) || (IntPtr.Zero != res && (current.ToUInt64() & 0xFFFFFFFFL) != ((ulong)small.ToInt64() & 0xFFFFFFFFL))) {
+					ApplyWindowProperties(hwnd, big, small, appId, iconPath, relaunch, displayName, prefix);
+					styled.Add(hwnd);
+				}
+				else {
+					EnsureTitlePrefix(hwnd, prefix);
+				}
+			}
+		}
+		public void Dispose() {
+			if (IntPtr.Zero != small) {
+				DestroyIcon(small);
+				small = IntPtr.Zero;
+			}
+			if (IntPtr.Zero != big) {
+				DestroyIcon(big);
+				big = IntPtr.Zero;
+			}
+		}
+		public void Initialize() {
+			big = LoadImage(IntPtr.Zero, iconPath, IMAGE_ICON, 32, 32, LR_LOADFROMFILE);
+			small = LoadImage(IntPtr.Zero, iconPath, IMAGE_ICON, 16, 16, LR_LOADFROMFILE);
+			if (IntPtr.Zero == big || IntPtr.Zero == small) {
+				Dispose();
+			}
+		}
+		public int ResolveFallbackProcessId(IntPtr desktop) {
+			return FindProcessByAppUserModelId(desktop, appId);
+		}
+	}
+	// 2026-12-27
+	// "Suppress Windows taskbar progress animation across all OpenCode profiles":
+	// https://github.com/dmitry-ai/opencode-addons/issues/26
+	private sealed class ProgressOnlyWindowStrategy : IProfileWindowStrategy {
+		private readonly string appId;
+		private readonly bool isPrimary;
+		private readonly HashSet<IntPtr> tagged = new HashSet<IntPtr>();
+		public ProgressOnlyWindowStrategy(string profileId) {
+			appId = "Anomaly.OpenCode." + profileId;
+			isPrimary = string.Equals("A0", profileId, StringComparison.OrdinalIgnoreCase);
+		}
+		public void Apply(IntPtr hwnd, bool periodicCheck) {
+			if (!isPrimary && !tagged.Contains(hwnd)) {
+				EnsureWindowAppId(hwnd, appId);
+				tagged.Add(hwnd);
+			}
+		}
+		public void Dispose() {
+		}
+		public void Initialize() {
+		}
+		public int ResolveFallbackProcessId(IntPtr desktop) {
+			return isPrimary ? FindPrimaryOpenCodeProcess(desktop) : FindProcessByAppUserModelId(desktop, appId);
+		}
+	}
+	// 2026-12-27
+	// "Suppress Windows taskbar progress animation across all OpenCode profiles":
+	// https://github.com/dmitry-ai/opencode-addons/issues/26
+	private sealed class TaskbarProgressSuppressor : IDisposable {
+		private const int TBPF_NOPROGRESS = 0;
+		private ITaskbarList3 taskbar;
+		public bool Clear(IntPtr hwnd) {
+			bool r = false;
+			if (IntPtr.Zero != hwnd && EnsureInitialized()) {
+				try {
+					if (0 == taskbar.SetProgressState(hwnd, TBPF_NOPROGRESS)) {
+						r = true;
+					}
+					else {
+						Reset();
+					}
+				}
+				catch (COMException) {
+					Reset();
+				}
+				catch (InvalidCastException) {
+					Reset();
+				}
+			}
+			return r;
+		}
+		public void Dispose() {
+			Reset();
+		}
+		private bool EnsureInitialized() {
+			bool r = null != taskbar;
+			if (!r) {
+				try {
+					var instance = (ITaskbarList3)new TaskbarList();
+					if (0 == instance.HrInit()) {
+						taskbar = instance;
+						r = true;
+					}
+					else {
+						Marshal.ReleaseComObject(instance);
+					}
+				}
+				catch (COMException) {
+					Reset();
+				}
+				catch (InvalidCastException) {
+					Reset();
+				}
+			}
+			return r;
+		}
+		private void Reset() {
+			if (null != taskbar) {
+				try {
+					Marshal.ReleaseComObject(taskbar);
+				}
+				catch (COMException) {
+				}
+				taskbar = null;
+			}
+		}
+	}
 	private const uint WM_GETICON = 0x007F;
 	private const uint WM_SETICON = 0x0080;
 	private const uint ICON_SMALL = 0;
@@ -105,6 +285,11 @@ public class WindowIdentity {
 	private const uint SWP_FRAMECHANGED = 0x0020;
 	private const int SW_RESTORE = 9;
 	private const uint DESKTOP_ACCESS = 0x00C1;
+	// 2026-12-27
+	// "Suppress Windows taskbar progress animation across all OpenCode profiles":
+	// https://github.com/dmitry-ai/opencode-addons/issues/26
+	private const int BrandingCheckStride = 7;
+	private const int WatchPollIntervalMs = 150;
 	private static readonly PROPERTYKEY AppIdKey = new PROPERTYKEY(new Guid("9F4C2855-9F79-4B39-A8D0-E1D42DE1D5F3"), 5);
 	private static readonly PROPERTYKEY RelaunchCommandKey = new PROPERTYKEY(new Guid("9F4C2855-9F79-4B39-A8D0-E1D42DE1D5F3"), 2);
 	private static readonly PROPERTYKEY RelaunchIconKey = new PROPERTYKEY(new Guid("9F4C2855-9F79-4B39-A8D0-E1D42DE1D5F3"), 3);
@@ -156,12 +341,49 @@ public class WindowIdentity {
 			}
 		}
 	}
+	// 2026-12-27
+	// "Suppress Windows taskbar progress animation across all OpenCode profiles":
+	// https://github.com/dmitry-ai/opencode-addons/issues/26
+	private static int ClearProgress(string rawHandle) {
+		int r = 2;
+		long handleVal;
+		if (long.TryParse(rawHandle, out handleVal) && 0 < handleVal) {
+			IntPtr hwnd = new IntPtr(handleVal);
+			if (IsWindow(hwnd)) {
+				using (var suppressor = new TaskbarProgressSuppressor()) {
+					if (suppressor.Clear(hwnd)) {
+						r = 0;
+					}
+				}
+			}
+		}
+		return r;
+	}
 	private static void EnsureTitlePrefix(IntPtr window, string prefix) {
 		var title = new StringBuilder(512);
 		GetWindowText(window, title, title.Capacity);
 		string current = title.ToString();
 		if (0 < current.Length && !current.StartsWith(prefix, StringComparison.Ordinal)) {
 			SetWindowText(window, prefix + current);
+		}
+	}
+	// 2026-12-27
+	// "Suppress Windows taskbar progress animation across all OpenCode profiles":
+	// https://github.com/dmitry-ai/opencode-addons/issues/26
+	private static void EnsureWindowAppId(IntPtr window, string appId) {
+		IPropertyStore store = null;
+		try {
+			Guid guid = typeof(IPropertyStore).GUID;
+			Marshal.ThrowExceptionForHR(SHGetPropertyStoreForWindow(window, ref guid, out store));
+			SetStringProperty(store, AppIdKey, appId);
+			Marshal.ThrowExceptionForHR(store.Commit());
+		}
+		catch (COMException) {
+		}
+		finally {
+			if (null != store) {
+				Marshal.ReleaseComObject(store);
+			}
 		}
 	}
 	// 2026-12-12 "Activate an open profile window instead of spawning a second OpenCode process": https://github.com/dmitry-ai/opencode-addons/issues/7
@@ -193,6 +415,29 @@ public class WindowIdentity {
 		EnumDesktopWindows(desktop, callback, IntPtr.Zero);
 		return foundPid;
 	}
+	// 2026-12-27
+	// "Suppress Windows taskbar progress animation across all OpenCode profiles":
+	// https://github.com/dmitry-ai/opencode-addons/issues/26
+	private static int FindPrimaryOpenCodeProcess(IntPtr desktop) {
+		int foundPid = 0;
+		EnumWindowsProc callback = (window, data) => {
+			bool cont = true;
+			if (IsTopLevelAppWindow(window)) {
+				string windowAppId = ReadWindowAppId(window);
+				if (string.IsNullOrEmpty(windowAppId) || !windowAppId.StartsWith("Anomaly.OpenCode.", StringComparison.OrdinalIgnoreCase)) {
+					uint windowPid;
+					GetWindowThreadProcessId(window, out windowPid);
+					if (0 < windowPid && IsOpenCodeProcess((int)windowPid)) {
+						foundPid = (int)windowPid;
+						cont = false;
+					}
+				}
+			}
+			return cont;
+		};
+		EnumDesktopWindows(desktop, callback, IntPtr.Zero);
+		return foundPid;
+	}
 	private static List<IntPtr> FindVisibleWindowsForProcess(int pid, IntPtr desktop) {
 		var r = new List<IntPtr>();
 		EnumWindowsProc callback = (window, data) => {
@@ -205,6 +450,26 @@ public class WindowIdentity {
 		};
 		if (!EnumDesktopWindows(desktop, callback, IntPtr.Zero)) {
 			throw new Win32Exception(Marshal.GetLastWin32Error(), "Cannot enumerate OpenCode windows.");
+		}
+		return r;
+	}
+	// 2026-12-27
+	// "Suppress Windows taskbar progress animation across all OpenCode profiles":
+	// https://github.com/dmitry-ai/opencode-addons/issues/26
+	private static bool IsOpenCodeProcess(int pid) {
+		bool r = false;
+		try {
+			using (Process proc = Process.GetProcessById(pid)) {
+				string name = proc.ProcessName;
+				r = string.Equals("opencode-desktop", name, StringComparison.OrdinalIgnoreCase)
+					|| string.Equals("OpenCode", name, StringComparison.OrdinalIgnoreCase);
+			}
+		}
+		catch (ArgumentException) {
+		}
+		catch (InvalidOperationException) {
+		}
+		catch (Win32Exception) {
 		}
 		return r;
 	}
@@ -229,26 +494,42 @@ public class WindowIdentity {
 		if (2 == args.Length && "--activate" == args[0]) {
 			return Activate(args[1]);
 		}
+		// 2026-12-27
+		// "Suppress Windows taskbar progress animation across all OpenCode profiles":
+		// https://github.com/dmitry-ai/opencode-addons/issues/26
+		if (2 == args.Length && "--clear-progress" == args[0]) {
+			return ClearProgress(args[1]);
+		}
 		int r = 0;
 		int pid = 0;
 		string profileId = null;
 		string iconPath = null;
 		string relaunch = null;
-		for (int i = 0; i + 1 < args.Length; i += 2) {
-			if ("--pid" == args[i]) {
-				int.TryParse(args[i + 1], out pid);
+		bool suppressProgressOnly = false;
+		for (int i = 0; i < args.Length; i += 1) {
+			if ("--suppress-progress-only" == args[i]) {
+				suppressProgressOnly = true;
 			}
-			else if ("--id" == args[i]) {
-				profileId = args[i + 1];
-			}
-			else if ("--icon" == args[i]) {
-				iconPath = args[i + 1];
-			}
-			else if ("--relaunch" == args[i]) {
-				relaunch = args[i + 1];
+			else if (i + 1 < args.Length) {
+				if ("--pid" == args[i]) {
+					int.TryParse(args[i + 1], out pid);
+					i += 1;
+				}
+				else if ("--id" == args[i]) {
+					profileId = args[i + 1];
+					i += 1;
+				}
+				else if ("--icon" == args[i]) {
+					iconPath = args[i + 1];
+					i += 1;
+				}
+				else if ("--relaunch" == args[i]) {
+					relaunch = args[i + 1];
+					i += 1;
+				}
 			}
 		}
-		if (0 >= pid || string.IsNullOrEmpty(profileId) || string.IsNullOrEmpty(iconPath)) {
+		if (0 >= pid || string.IsNullOrEmpty(profileId) || (!suppressProgressOnly && string.IsNullOrEmpty(iconPath))) {
 			return 1;
 		}
 		string mutexName = @"Local\OpenCode_WindowIdentity_" + profileId;
@@ -264,45 +545,38 @@ public class WindowIdentity {
 				if (owned) {
 					IntPtr desktop = OpenDesktop("Default", 0, false, DESKTOP_ACCESS);
 					if (IntPtr.Zero != desktop) {
-						IntPtr big = IntPtr.Zero;
-						IntPtr small = IntPtr.Zero;
 						try {
-							string appId = "Anomaly.OpenCode." + profileId;
-							string displayName = "OpenCode " + profileId;
-							string prefix = "[" + profileId + "] ";
-							Process target = ResolveTargetProcess(pid, desktop, appId);
-							if (null != target) {
-								using (target) {
-									var timer = Stopwatch.StartNew();
-									IntPtr firstWindow = IntPtr.Zero;
-									while (30000 > timer.ElapsedMilliseconds && !target.HasExited) {
-										var windows = FindVisibleWindowsForProcess(target.Id, desktop);
-										if (0 < windows.Count) {
-											firstWindow = windows[0];
-											break;
+							using (IProfileWindowStrategy strategy = suppressProgressOnly
+								? (IProfileWindowStrategy)new ProgressOnlyWindowStrategy(profileId)
+								: new BrandedWindowStrategy(profileId, iconPath, relaunch)) {
+								Process target = ResolveTargetProcess(pid, desktop, strategy);
+								if (null != target) {
+									IntPtr firstWindow = WaitForFirstWindow(target, desktop);
+									if (IntPtr.Zero == firstWindow && target.HasExited) {
+										target.Dispose();
+										target = ResolveExistingTargetProcess(desktop, strategy);
+										if (null != target) {
+											firstWindow = WaitForFirstWindow(target, desktop);
 										}
-										Thread.Sleep(150);
 									}
-									if (IntPtr.Zero != firstWindow) {
-										big = LoadImage(IntPtr.Zero, iconPath, IMAGE_ICON, 32, 32, LR_LOADFROMFILE);
-										small = LoadImage(IntPtr.Zero, iconPath, IMAGE_ICON, 16, 16, LR_LOADFROMFILE);
-										if (IntPtr.Zero != big && IntPtr.Zero != small) {
-											var styled = new HashSet<IntPtr>();
-											while (!target.HasExited) {
-												var windows = FindVisibleWindowsForProcess(target.Id, desktop);
-												foreach (IntPtr hwnd in windows) {
-													UIntPtr current;
-													IntPtr res = SendMessageTimeout(hwnd, WM_GETICON, (UIntPtr)ICON_SMALL, IntPtr.Zero, SMTO_ABORTIFHUNG, 500, out current);
-													if (!styled.Contains(hwnd) || (IntPtr.Zero != res && (current.ToUInt64() & 0xFFFFFFFFL) != ((ulong)small.ToInt64() & 0xFFFFFFFFL))) {
-														ApplyWindowProperties(hwnd, big, small, appId, iconPath, relaunch, displayName, prefix);
-														styled.Add(hwnd);
+									if (null != target) {
+										using (target) {
+											if (IntPtr.Zero != firstWindow) {
+												strategy.Initialize();
+												using (var suppressor = new TaskbarProgressSuppressor()) {
+													int tick = 0;
+													while (!target.HasExited) {
+														var windows = FindVisibleWindowsForProcess(target.Id, desktop);
+														bool periodicCheck = 0 == (tick % BrandingCheckStride);
+														foreach (IntPtr hwnd in windows) {
+															suppressor.Clear(hwnd);
+															strategy.Apply(hwnd, periodicCheck);
+														}
+														tick += 1;
+														if (target.WaitForExit(WatchPollIntervalMs)) {
+															break;
+														}
 													}
-													else {
-														EnsureTitlePrefix(hwnd, prefix);
-													}
-												}
-												if (target.WaitForExit(1000)) {
-													break;
 												}
 											}
 										}
@@ -311,12 +585,6 @@ public class WindowIdentity {
 							}
 						}
 						finally {
-							if (IntPtr.Zero != small) {
-								DestroyIcon(small);
-							}
-							if (IntPtr.Zero != big) {
-								DestroyIcon(big);
-							}
 							CloseDesktop(desktop);
 						}
 					}
@@ -354,26 +622,41 @@ public class WindowIdentity {
 			}
 		}
 	}
-	private static Process ResolveTargetProcess(int pid, IntPtr desktop, string appId) {
+	// 2026-12-27
+	// "Suppress Windows taskbar progress animation across all OpenCode profiles":
+	// https://github.com/dmitry-ai/opencode-addons/issues/26
+	private static Process ResolveExistingTargetProcess(IntPtr desktop, IProfileWindowStrategy strategy) {
+		Process r = null;
+		int existingPid = strategy.ResolveFallbackProcessId(desktop);
+		if (0 < existingPid) {
+			try {
+				r = Process.GetProcessById(existingPid);
+			}
+			catch (ArgumentException) {
+			}
+		}
+		return r;
+	}
+	// 2026-12-27
+	// "Suppress Windows taskbar progress animation across all OpenCode profiles":
+	// https://github.com/dmitry-ai/opencode-addons/issues/26
+	private static Process ResolveTargetProcess(int pid, IntPtr desktop, IProfileWindowStrategy strategy) {
+		Process r = null;
 		try {
 			Process candidate = Process.GetProcessById(pid);
 			if (!candidate.HasExited) {
-				return candidate;
+				r = candidate;
 			}
-			candidate.Dispose();
+			else {
+				candidate.Dispose();
+			}
 		}
 		catch (ArgumentException) {
 		}
-		int existingPid = FindProcessByAppUserModelId(desktop, appId);
-		if (0 >= existingPid) {
-			return null;
+		if (null == r) {
+			r = ResolveExistingTargetProcess(desktop, strategy);
 		}
-		try {
-			return Process.GetProcessById(existingPid);
-		}
-		catch (ArgumentException) {
-			return null;
-		}
+		return r;
 	}
 	private static void SetStringProperty(IPropertyStore store, PROPERTYKEY key, string value) {
 		var variant = new PROPVARIANT { vt = 31, pwszVal = Marshal.StringToCoTaskMemUni(value) };
@@ -383,5 +666,21 @@ public class WindowIdentity {
 		finally {
 			Marshal.FreeCoTaskMem(variant.pwszVal);
 		}
+	}
+	// 2026-12-27
+	// "Suppress Windows taskbar progress animation across all OpenCode profiles":
+	// https://github.com/dmitry-ai/opencode-addons/issues/26
+	private static IntPtr WaitForFirstWindow(Process target, IntPtr desktop) {
+		IntPtr r = IntPtr.Zero;
+		var timer = Stopwatch.StartNew();
+		while (30000 > timer.ElapsedMilliseconds && !target.HasExited) {
+			var windows = FindVisibleWindowsForProcess(target.Id, desktop);
+			if (0 < windows.Count) {
+				r = windows[0];
+				break;
+			}
+			Thread.Sleep(WatchPollIntervalMs);
+		}
+		return r;
 	}
 }

@@ -37,30 +37,47 @@ const assertSafePrepareTarget = (profile, scriptDir = __dirname) => {
 	}
 };
 // 2026-12-12 "Implement Multi-Account support for OpenCode profile A6": https://github.com/dmitry-ai/opencode-addons/issues/2
+// 2026-12-27
+// "Suppress Windows taskbar progress animation across all OpenCode profiles":
+// https://github.com/dmitry-ai/opencode-addons/issues/26
 /**
+ * @used-by {@link import('./launcher.test.js')}
  * @used-by {@link launch}
  * @uses Multi-Account/WindowIdentity.cs
  */
-const brandProfileWindow = ({pid, profile}) => {
-	const helper = path.join(__dirname, 'WindowIdentity.exe');
-	const iconPath = path.join(__dirname, `${profile.shortcutName}.ico`);
-	const launchVbs = path.join(__dirname, 'launch.vbs');
-	if ('A0' !== profile.id && fs.existsSync(helper) && fs.existsSync(iconPath)) {
-		const wscript = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'wscript.exe');
-		const relaunch = `"${wscript}" "${launchVbs}" ${profile.id}`;
-		const child = cp.spawn(helper, [
-			'--pid', String(pid),
-			'--id', profile.id,
-			'--icon', iconPath,
-			'--relaunch', relaunch
-		], {
+const brandProfileWindow = ({helper = path.join(__dirname, 'WindowIdentity.exe'), iconPath, launchVbs = path.join(__dirname, 'launch.vbs'), pid, profile, spawn = cp.spawn}) => {
+	if (fs.existsSync(helper)) {
+		const args = buildWindowHelperArgs(pid, profile, {iconPath, launchVbs});
+		const child = spawn(helper, args, {
 			cwd: __dirname,
 			detached: true,
 			stdio: 'ignore',
 			windowsHide: true
 		});
-		child.unref();
+		child.unref?.();
 	}
+};
+// 2026-12-27
+// "Suppress Windows taskbar progress animation across all OpenCode profiles":
+// https://github.com/dmitry-ai/opencode-addons/issues/26
+/**
+ * @used-by {@link brandProfileWindow}
+ * @used-by {@link import('./launcher.test.js')}
+ */
+const buildWindowHelperArgs = (pid, profile, options = {}) => {
+	const iconPath = options.iconPath || path.join(__dirname, `${profile.shortcutName}.ico`);
+	const launchVbs = options.launchVbs || path.join(__dirname, 'launch.vbs');
+	const shouldBrand = 'A0' !== profile.id && fs.existsSync(iconPath);
+	let r;
+	if (!shouldBrand) {
+		r = ['--pid', String(pid), '--id', profile.id, '--suppress-progress-only'];
+	}
+	else {
+		const wscript = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'wscript.exe');
+		const relaunch = `"${wscript}" "${launchVbs}" ${profile.id}`;
+		r = ['--pid', String(pid), '--id', profile.id, '--icon', iconPath, '--relaunch', relaunch];
+	}
+	return r;
 };
 // 2026-12-24 "Support OpenCode 2.6.7 Rune runtime and isolated profile launch in Multi-Account": https://github.com/dmitry-ai/opencode-addons/issues/21
 const executableCandidates = ['opencode-desktop.exe', 'OpenCode.exe'];
@@ -382,4 +399,7 @@ if (module === require.main) {
 	});
 }
 // 2026-12-24 "Automate OpenCode Multi-Instance update workflow": https://github.com/dmitry-ai/opencode-addons/issues/24
-module.exports = {activateExistingWindow, assertSafePrepareTarget, brandProfileWindow, childEnvironment, ensureServicePort, ensureSkillsJunction, isLinkedWorktreeDir, isUnderTempDir, launch, prepareById, prepareProfile, resolveExecutable, spawnOptions};
+// 2026-12-27
+// "Suppress Windows taskbar progress animation across all OpenCode profiles":
+// https://github.com/dmitry-ai/opencode-addons/issues/26
+module.exports = {activateExistingWindow, assertSafePrepareTarget, brandProfileWindow, buildWindowHelperArgs, childEnvironment, ensureServicePort, ensureSkillsJunction, isLinkedWorktreeDir, isUnderTempDir, launch, prepareById, prepareProfile, resolveExecutable, spawnOptions};

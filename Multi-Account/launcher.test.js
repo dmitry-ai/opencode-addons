@@ -1,6 +1,10 @@
 // 2026-12-12 Dmitrii Fediuk https://github.com/dmitrii-fediuk
 // 2026-12-12 "Implement Multi-Account support for OpenCode profile A6": https://github.com/dmitry-ai/opencode-addons/issues/2
 const assert = require('node:assert/strict');
+// 2026-12-27
+// "Suppress Windows taskbar progress animation across all OpenCode profiles":
+// https://github.com/dmitry-ai/opencode-addons/issues/26
+const cp = require('node:child_process');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -8,7 +12,10 @@ const test = require('node:test');
 // 2026-12-12 "Add Harness lifecycle hook plugin and unified A0.O/A6.O plugin installation": https://github.com/dmitry-ai/opencode-addons/issues/13
 // 2026-12-12 "Harden OpenCode installer worktree safety and lifecycle hook activation": https://github.com/dmitry-ai/opencode-addons/issues/14
 // 2026-12-24 "Support OpenCode 2.6.7 Rune runtime and isolated profile launch in Multi-Account": https://github.com/dmitry-ai/opencode-addons/issues/21
-const {activateExistingWindow, assertSafePrepareTarget, childEnvironment, launch, prepareById, prepareProfile, resolveExecutable, spawnOptions} = require('./launcher');
+// 2026-12-27
+// "Suppress Windows taskbar progress animation across all OpenCode profiles":
+// https://github.com/dmitry-ai/opencode-addons/issues/26
+const {activateExistingWindow, assertSafePrepareTarget, brandProfileWindow, buildWindowHelperArgs, childEnvironment, launch, prepareById, prepareProfile, resolveExecutable, spawnOptions} = require('./launcher');
 const {readProfiles, resolveProfilePaths} = require('./profiles');
 test('profiles.json resolves A0 and A6 with OpenCode-A6 isolation paths', () => {
 	const roaming = path.join(os.tmpdir(), 'oc-test-roaming');
@@ -504,6 +511,89 @@ test('launch refuses to spawn secondary Rune profile when migration is deferred 
 		}), /migration failed/i);
 		assert.equal(spawnCount, 0);
 		assert.equal(seenOpts[0]?.env, customEnv);
+	}
+	finally {
+		fs.rmSync(tempRoot, {recursive: true, force: true});
+	}
+});
+// 2026-12-27
+// "Suppress Windows taskbar progress animation across all OpenCode profiles":
+// https://github.com/dmitry-ai/opencode-addons/issues/26
+test('brandProfileWindow attaches WindowIdentity.exe in progress-only mode for A0 and branded mode for secondary profiles', () => {
+	const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'oc-brand-args-'));
+	try {
+		const helper = path.join(tempRoot, 'WindowIdentity.exe');
+		const iconPath = path.join(tempRoot, 'A7.O.ico');
+		const launchVbs = path.join(tempRoot, 'launch.vbs');
+		const spawned = [];
+		const spawn = (exe, args, opts) => {
+			spawned.push({args, exe, opts});
+			return {unref: () => {}};
+		};
+		const a0 = {id: 'A0', shortcutName: 'A0.O'};
+		const a7 = {id: 'A7', shortcutName: 'A7.O'};
+		brandProfileWindow({helper, launchVbs, pid: 1001, profile: a0, spawn});
+		assert.equal(spawned.length, 0);
+		fs.writeFileSync(helper, 'MZ', 'utf8');
+		brandProfileWindow({helper, launchVbs, pid: 1001, profile: a0, spawn});
+		assert.equal(spawned.length, 1);
+		assert.equal(spawned[0].exe, helper);
+		assert.deepEqual(spawned[0].args, ['--pid', '1001', '--id', 'A0', '--suppress-progress-only']);
+		brandProfileWindow({helper, iconPath, launchVbs, pid: 1002, profile: a7, spawn});
+		assert.equal(spawned.length, 2);
+		assert.deepEqual(spawned[1].args, ['--pid', '1002', '--id', 'A7', '--suppress-progress-only']);
+		fs.writeFileSync(iconPath, 'ICO', 'utf8');
+		brandProfileWindow({helper, iconPath, launchVbs, pid: 1003, profile: a7, spawn});
+		assert.equal(spawned.length, 3);
+		assert.equal(spawned[2].args[0], '--pid');
+		assert.equal(spawned[2].args[1], '1003');
+		assert.equal(spawned[2].args[2], '--id');
+		assert.equal(spawned[2].args[3], 'A7');
+		assert.equal(spawned[2].args[4], '--icon');
+		assert.equal(spawned[2].args[5], iconPath);
+		assert.equal(spawned[2].args[6], '--relaunch');
+		assert.match(spawned[2].args[7], /launch\.vbs" A7$/);
+		assert.deepEqual(buildWindowHelperArgs(2001, a0, {iconPath, launchVbs}), ['--pid', '2001', '--id', 'A0', '--suppress-progress-only']);
+	}
+	finally {
+		fs.rmSync(tempRoot, {recursive: true, force: true});
+	}
+});
+// 2026-12-27
+// "Suppress Windows taskbar progress animation across all OpenCode profiles":
+// https://github.com/dmitry-ai/opencode-addons/issues/26
+test('WindowIdentity.exe supports --suppress-progress-only without --icon and --clear-progress on a real HWND', () => {
+	const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'oc-wi-progress-'));
+	try {
+		const targetExe = path.join(tempRoot, 'WindowIdentity.exe');
+		const sourceFile = path.join(__dirname, 'WindowIdentity.cs');
+		const installScript = path.join(__dirname, 'install.ps1');
+		const buildRes = cp.spawnSync('pwsh', [
+			'-NoProfile',
+			'-Command',
+			`. '${installScript.replaceAll("'", "''")}'; Invoke-WindowIdentityBuild -SourceFile '${sourceFile.replaceAll("'", "''")}' -TargetPath '${targetExe.replaceAll("'", "''")}'`
+		], {encoding: 'utf8', timeout: 30000, windowsHide: true});
+		assert.equal(buildRes.status, 0, buildRes.stderr || buildRes.stdout);
+		const badClear = cp.spawnSync(targetExe, ['--clear-progress', '0'], {encoding: 'utf8', timeout: 10000, windowsHide: true});
+		assert.notEqual(badClear.status, 0);
+		const realHwndRes = cp.spawnSync('pwsh', [
+			'-NoProfile',
+			'-Command',
+			"Add-Type -AssemblyName System.Windows.Forms; $f = [System.Windows.Forms.Form]::new(); $h = $f.Handle; try { $p = Start-Process -FilePath '" + targetExe.replaceAll("'", "''") + "' -ArgumentList '--clear-progress', $h.ToInt64() -Wait -PassThru -WindowStyle Hidden; Write-Output $p.ExitCode } finally { $f.Dispose() }"
+		], {encoding: 'utf8', timeout: 15000, windowsHide: true});
+		assert.equal(realHwndRes.status, 0, realHwndRes.stderr || realHwndRes.stdout);
+		assert.equal(realHwndRes.stdout.trim(), '0');
+		const suppressRes = cp.spawnSync(targetExe, ['--pid', '99999999', '--id', 'A0TestSuppress', '--suppress-progress-only'], {encoding: 'utf8', timeout: 10000, windowsHide: true});
+		assert.equal(suppressRes.status, 0, suppressRes.stderr || suppressRes.stdout);
+		const corruptIcon = path.join(tempRoot, 'corrupt.ico');
+		fs.writeFileSync(corruptIcon, 'not-an-ico', 'utf8');
+		const degradeRes = cp.spawnSync('pwsh', [
+			'-NoProfile',
+			'-Command',
+			"Add-Type -AssemblyName System.Windows.Forms; $f = [System.Windows.Forms.Form]::new(); $f.Width = 300; $f.Height = 300; $f.ShowInTaskbar = $false; $f.Opacity = 0; $f.Show(); try { $p = Start-Process -FilePath '" + targetExe.replaceAll("'", "''") + "' -ArgumentList '--pid', $PID, '--id', 'A99CorruptTest', '--icon', '" + corruptIcon.replaceAll("'", "''") + "' -PassThru -WindowStyle Hidden; Start-Sleep -Milliseconds 400; $alive = -not $p.HasExited; if ($alive) { $p.Kill() }; Write-Output $alive } finally { $f.Close(); $f.Dispose() }"
+		], {encoding: 'utf8', timeout: 15000, windowsHide: true});
+		assert.equal(degradeRes.status, 0, degradeRes.stderr || degradeRes.stdout);
+		assert.equal(degradeRes.stdout.trim(), 'True');
 	}
 	finally {
 		fs.rmSync(tempRoot, {recursive: true, force: true});

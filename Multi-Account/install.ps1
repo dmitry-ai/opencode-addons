@@ -115,24 +115,35 @@ function Invoke-WindowIdentityBuild {
 	}
 	$nonce = [Guid]::NewGuid().ToString('N').Substring(0, 8)
 	$tempOutput = Join-Path $targetDir ($targetName + '.tmp.' + $PID + '.' + $nonce + '.exe')
+	# 2026-12-29
+	# "Enforce atomic persistence in OpenCode Addons":
+	# https://github.com/dmitry-ai/opencode-addons/issues/27
+	$backupPath = ''
+	$swapped = $false
 	try {
 		& $CompilerPath /nologo /platform:x64 /optimize+ /target:winexe "/out:$tempOutput" $SourceFile
 		if (0 -ne $LASTEXITCODE) {
 			throw "WindowIdentity compilation failed ($LASTEXITCODE)."
 		}
 		if (Test-Path -LiteralPath $TargetPath) {
-			try {
-				[System.IO.File]::Delete($TargetPath)
-			}
-			catch {
-				$stamp = Get-Date -Format 'yyyyMMddHHmmssfff'
-				$backupPath = Join-Path $targetDir ($targetName + '.old.' + $stamp + '-' + $PID)
-				[System.IO.File]::Move($TargetPath, $backupPath)
-			}
+			$stamp = Get-Date -Format 'yyyyMMddHHmmssfff'
+			$backupPath = Join-Path $targetDir ($targetName + '.old.' + $stamp + '-' + $PID)
+			[System.IO.File]::Move($TargetPath, $backupPath)
 		}
 		[System.IO.File]::Move($tempOutput, $TargetPath)
+		$swapped = $true
 	}
 	finally {
+		if (-not $swapped -and $backupPath -and (Test-Path -LiteralPath $backupPath) -and -not (Test-Path -LiteralPath $TargetPath)) {
+			try {
+				[System.IO.File]::Move($backupPath, $TargetPath)
+			}
+			catch {
+			}
+		}
+		elseif ($swapped -and $backupPath -and (Test-Path -LiteralPath $backupPath)) {
+			Remove-Item -LiteralPath $backupPath -Force -ErrorAction SilentlyContinue
+		}
 		if (Test-Path -LiteralPath $tempOutput) {
 			Remove-Item -LiteralPath $tempOutput -Force -ErrorAction SilentlyContinue
 		}

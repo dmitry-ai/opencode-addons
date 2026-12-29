@@ -6,7 +6,7 @@ const os = require('node:os');
 const path = require('node:path');
 const test = require('node:test');
 const {prepareById, prepareProfile} = require('./launcher');
-const {ensureInstructions, listAlwaysOnRules} = require('./profile-config');
+const {ensureInstructions, listAlwaysOnRules, writeFileAtomic} = require('./profile-config');
 const {readProfiles, resolveProfilePaths} = require('./profiles');
 /**
  * @used-by node:test
@@ -192,4 +192,17 @@ test('profiles.json declares the rulesRoot template and the live registry holds 
 	const files = listAlwaysOnRules(a0.rulesRoot);
 	assert.equal(files.some(file => file.endsWith('/00-scope.md')), true);
 	assert.equal(files.some(file => file.endsWith('/06-knowledge-base.md')), false);
+});
+// 2026-12-29
+// "Enforce atomic persistence in OpenCode Addons":
+// https://github.com/dmitry-ai/opencode-addons/issues/27
+test('t01: writeFileAtomic preserves existing file and cleans up temporary file on rename failure', () => {
+	withTemp(root => {
+		const target = path.join(root, 'opencode.jsonc');
+		fs.writeFileSync(target, '{"ok":1}\n', 'utf8');
+		assert.throws(() => writeFileAtomic(target, '{"ok":2}\n', {fs: {...fs, renameSync: () => {throw Error('rename failed');}}}), /rename failed/);
+		assert.equal(fs.readFileSync(target, 'utf8'), '{"ok":1}\n');
+		assert.deepEqual(fs.readdirSync(root), ['opencode.jsonc']);
+		assert.throws(() => writeFileAtomic(target, '{"ok":3}\n', {fs: {...fs, renameSync: () => {throw Error('primary error');}, rmSync: () => {throw Error('cleanup error');}}}), /primary error/);
+	});
 });

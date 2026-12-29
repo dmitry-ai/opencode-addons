@@ -549,37 +549,43 @@ public class WindowIdentity {
 							using (IProfileWindowStrategy strategy = suppressProgressOnly
 								? (IProfileWindowStrategy)new ProgressOnlyWindowStrategy(profileId)
 								: new BrandedWindowStrategy(profileId, iconPath, relaunch)) {
+								// 2026-12-29
+								// "Enforce atomic persistence in OpenCode Addons":
+								// https://github.com/dmitry-ai/opencode-addons/issues/27
 								Process target = ResolveTargetProcess(pid, desktop, strategy);
-								if (null != target) {
-									IntPtr firstWindow = WaitForFirstWindow(target, desktop);
-									if (IntPtr.Zero == firstWindow && target.HasExited) {
-										target.Dispose();
-										target = ResolveExistingTargetProcess(desktop, strategy);
-										if (null != target) {
-											firstWindow = WaitForFirstWindow(target, desktop);
-										}
-									}
+								try {
 									if (null != target) {
-										using (target) {
-											if (IntPtr.Zero != firstWindow) {
-												strategy.Initialize();
-												using (var suppressor = new TaskbarProgressSuppressor()) {
-													int tick = 0;
-													while (!target.HasExited) {
-														var windows = FindVisibleWindowsForProcess(target.Id, desktop);
-														bool periodicCheck = 0 == (tick % BrandingCheckStride);
-														foreach (IntPtr hwnd in windows) {
-															suppressor.Clear(hwnd);
-															strategy.Apply(hwnd, periodicCheck);
-														}
-														tick += 1;
-														if (target.WaitForExit(WatchPollIntervalMs)) {
-															break;
-														}
+										IntPtr firstWindow = WaitForFirstWindow(target, desktop);
+										if (IntPtr.Zero == firstWindow && target.HasExited) {
+											target.Dispose();
+											target = ResolveExistingTargetProcess(desktop, strategy);
+											if (null != target) {
+												firstWindow = WaitForFirstWindow(target, desktop);
+											}
+										}
+										if (null != target && IntPtr.Zero != firstWindow) {
+											strategy.Initialize();
+											using (var suppressor = new TaskbarProgressSuppressor()) {
+												int tick = 0;
+												while (!target.HasExited) {
+													var windows = FindVisibleWindowsForProcess(target.Id, desktop);
+													bool periodicCheck = 0 == (tick % BrandingCheckStride);
+													foreach (IntPtr hwnd in windows) {
+														suppressor.Clear(hwnd);
+														strategy.Apply(hwnd, periodicCheck);
+													}
+													tick += 1;
+													if (target.WaitForExit(WatchPollIntervalMs)) {
+														break;
 													}
 												}
 											}
 										}
+									}
+								}
+								finally {
+									if (null != target) {
+										target.Dispose();
 									}
 								}
 							}
@@ -642,16 +648,27 @@ public class WindowIdentity {
 	// https://github.com/dmitry-ai/opencode-addons/issues/26
 	private static Process ResolveTargetProcess(int pid, IntPtr desktop, IProfileWindowStrategy strategy) {
 		Process r = null;
+		// 2026-12-29
+		// "Enforce atomic persistence in OpenCode Addons":
+		// https://github.com/dmitry-ai/opencode-addons/issues/27
+		Process candidate = null;
 		try {
-			Process candidate = Process.GetProcessById(pid);
+			candidate = Process.GetProcessById(pid);
 			if (!candidate.HasExited) {
 				r = candidate;
-			}
-			else {
-				candidate.Dispose();
+				candidate = null;
 			}
 		}
 		catch (ArgumentException) {
+		}
+		catch (InvalidOperationException) {
+		}
+		catch (Win32Exception) {
+		}
+		finally {
+			if (null != candidate) {
+				candidate.Dispose();
+			}
 		}
 		if (null == r) {
 			r = ResolveExistingTargetProcess(desktop, strategy);

@@ -4,7 +4,7 @@ const fs = require('node:fs');
 // 2026-12-12 "Harden OpenCode installer worktree safety and lifecycle hook activation": https://github.com/dmitry-ai/opencode-addons/issues/14
 const os = require('node:os');
 const path = require('node:path');
-const {ensureInstructions, listAlwaysOnRules} = require('./profile-config');
+const {ensureInstructions, listAlwaysOnRules, writeFileAtomic} = require('./profile-config');
 const {readProfiles} = require('./profiles');
 // 2026-12-24 "Preserve legacy Electron settings when migrating isolated OpenCode profiles to Rune": https://github.com/dmitry-ai/opencode-addons/issues/22
 const {migrateLegacyProfile} = require('./rune-migration');
@@ -136,7 +136,10 @@ const ensureServicePort = (configDir, port) => {
 			catch {}
 		}
 		if (current.port !== port) {
-			fs.writeFileSync(serviceFile, JSON.stringify({...current, port}, null, '\t') + '\n', 'utf8');
+			// 2026-12-29
+			// "Enforce atomic persistence in OpenCode Addons":
+			// https://github.com/dmitry-ai/opencode-addons/issues/27
+			writeFileAtomic(serviceFile, JSON.stringify({...current, port}, null, '\t') + '\n');
 		}
 	}
 };

@@ -1,4 +1,5 @@
 // 2026-12-12 Dmitrii Fediuk https://github.com/dmitrii-fediuk
+const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 // 2026-12-12 "Load Harness global rules and shared skills in every OpenCode profile": https://github.com/dmitry-ai/opencode-addons/issues/6
@@ -34,7 +35,10 @@ const ensureInstructions = (configDir, ruleFiles, rulesRoot) => {
 		if (JSON.stringify(current) !== JSON.stringify(next)) {
 			fs.mkdirSync(configDir, {recursive: true});
 			const output = null === raw ? JSON.stringify({instructions: next}, null, 2) + '\n' : patchInstructionsText(raw, tokens, next);
-			fs.writeFileSync(file, output, 'utf8');
+			// 2026-12-29
+			// "Enforce atomic persistence in OpenCode Addons":
+			// https://github.com/dmitry-ai/opencode-addons/issues/27
+			writeFileAtomic(file, output);
 			r = 'updated';
 		}
 	}
@@ -240,4 +244,32 @@ const valueEndIndex = (tokens, startIdx) => {
 	}
 	return r;
 };
-module.exports = {ensureInstructions, listAlwaysOnRules, readConfig, tokenizeJsonc};
+// 2026-12-29
+// "Enforce atomic persistence in OpenCode Addons":
+// https://github.com/dmitry-ai/opencode-addons/issues/27
+/**
+ * @used-by {@link ensureInstructions}
+ * @used-by {@link import('./launcher.js').ensureServicePort}
+ * @used-by {@link import('./launcher.js')}
+ * @used-by {@link import('./profile-config.test.js')}
+ */
+const writeFileAtomic = (filename, content, {fs: fileSystem = fs} = {}) => {
+	const dir = path.dirname(filename);
+	fileSystem.mkdirSync(dir, {recursive: true});
+	const temporary = path.join(dir, `.${path.basename(filename)}.${process.pid}.${crypto.randomBytes(6).toString('hex')}.tmp`);
+	let renamed = false;
+	try {
+		fileSystem.writeFileSync(temporary, content, 'utf8');
+		fileSystem.renameSync(temporary, filename);
+		renamed = true;
+	}
+	finally {
+		if (!renamed) {
+			try {
+				fileSystem.rmSync(temporary, {force: true});
+			}
+			catch {}
+		}
+	}
+};
+module.exports = {ensureInstructions, listAlwaysOnRules, readConfig, tokenizeJsonc, writeFileAtomic};

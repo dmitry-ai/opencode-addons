@@ -1,7 +1,7 @@
 ' 2026-12-12 Dmitrii Fediuk https://github.com/dmitrii-fediuk
 ' "Implement Multi-Account support for OpenCode profile A6": https://github.com/dmitry-ai/opencode-addons/issues/2
 Option Explicit
-Dim fso, nodePath, pattern, profile, root, script, sh, cmd, idx, arg
+Dim fso, nodePath, pattern, profile, rc, root, script, sh, cmd, idx, arg
 Set sh = CreateObject("WScript.Shell")
 Set fso = CreateObject("Scripting.FileSystemObject")
 If 0 = WScript.Arguments.Count Then
@@ -28,4 +28,15 @@ For idx = 1 To WScript.Arguments.Count - 1
 	arg = Replace(WScript.Arguments(idx), """", "\""")
 	cmd = cmd & " """ & arg & """"
 Next
-sh.Run cmd, 0, False
+' 2026-12-30
+' "Enforce fsync atomic writes, transactional DB publish, and LKG boot recovery in OpenCode Addons":
+' https://github.com/dmitry-ai/opencode-addons/issues/28
+rc = sh.Run(cmd, 0, True)
+If 0 <> rc Then
+	If 0 < InStr(1, LCase(WScript.FullName), "cscript.exe", 1) Then
+		WScript.StdErr.WriteLine "launch.vbs: OpenCode " & profile & " failed with exit code " & rc
+	Else
+		MsgBox "OpenCode (" & profile & ") failed to launch (exit code " & rc & ")." & vbCrLf & "Check Multi-Account\state\boot-crash.log.", vbCritical, "OpenCode " & profile
+	End If
+	WScript.Quit rc
+End If

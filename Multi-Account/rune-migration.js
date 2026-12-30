@@ -4,6 +4,10 @@ const cp = require('node:child_process');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+// 2026-12-30
+// "Enforce fsync atomic writes, transactional DB publish, and LKG boot recovery in OpenCode Addons":
+// https://github.com/dmitry-ai/opencode-addons/issues/28
+const {renameWithRetry} = require('./profile-config');
 const legacyDesktopFiles = new Set(['drafts.sqlite', 'drafts.sqlite-shm', 'drafts.sqlite-wal', 'opencode.settings']);
 const primaryPipePattern = /^rune-instance-\d+-[^-]+-anomaly\.opencode-rune$/i;
 const strippedMigrationEnv = /^(APPDATA$|LOCALAPPDATA$|USERPROFILE$|OPENCODE_|RUNE_|XDG_|ELECTRON_RUN_AS_NODE$|NODE_OPTIONS$)/i;
@@ -24,6 +28,21 @@ const buildMigrationEnv = (roamingDir, localDir, homeDir, original = process.env
 	r.RUNE_OPEN_INACTIVE = '1';
 	r.USERPROFILE = homeDir;
 	return r;
+};
+// 2026-12-30
+// "Enforce fsync atomic writes, transactional DB publish, and LKG boot recovery in OpenCode Addons":
+// https://github.com/dmitry-ai/opencode-addons/issues/28
+/**
+ * @used-by {@link publishMigratedDb}
+ */
+const fsyncPath = (fileSystem, file) => {
+	const fd = fileSystem.openSync(file, 'r+');
+	try {
+		fileSystem.fsyncSync(fd);
+	}
+	finally {
+		fileSystem.closeSync(fd);
+	}
 };
 // 2026-12-24 "Automate OpenCode Multi-Instance update workflow": https://github.com/dmitry-ai/opencode-addons/issues/24
 /**
@@ -157,35 +176,83 @@ const migrateLegacyProfile = async (profile, executable, options = {}) => {
 	return r;
 };
 /**
+ * @used-by {@link import('./durability.test.js')}
  * @used-by {@link migrateLegacyProfile}
  */
-const publishMigratedDb = (generatedDir, targetDir) => {
-	fs.mkdirSync(targetDir, {recursive: true});
+const publishMigratedDb = (generatedDir, targetDir, {fs: fileSystem = fs} = {}) => {
+	fileSystem.mkdirSync(targetDir, {recursive: true});
 	const suffix = `.tmp.${process.pid}.${Date.now()}`;
 	const tempFiles = [];
+	const backups = [];
 	const targetDb = path.join(targetDir, 'opencode.sqlite');
 	const targetWal = path.join(targetDir, 'opencode.sqlite-wal');
 	const targetShm = path.join(targetDir, 'opencode.sqlite-shm');
+	const srcWal = path.join(generatedDir, 'opencode.sqlite-wal');
+	const tmpDb = `${targetDb}${suffix}`;
+	const tmpWal = fileSystem.existsSync(srcWal) ? `${targetWal}${suffix}` : null;
+	// 2026-12-30
+	// "Enforce fsync atomic writes, transactional DB publish, and LKG boot recovery in OpenCode Addons":
+	// https://github.com/dmitry-ai/opencode-addons/issues/28
+	const moved = [];
+	const unrestoredBackups = new Set();
 	try {
-		fs.rmSync(targetShm, {force: true});
-		const srcWal = path.join(generatedDir, 'opencode.sqlite-wal');
-		if (!fs.existsSync(srcWal)) {
-			fs.rmSync(targetWal, {force: true});
+		tempFiles.push(tmpDb);
+		fileSystem.copyFileSync(path.join(generatedDir, 'opencode.sqlite'), tmpDb);
+		fsyncPath(fileSystem, tmpDb);
+		if (tmpWal) {
+			tempFiles.push(tmpWal);
+			fileSystem.copyFileSync(srcWal, tmpWal);
+			fsyncPath(fileSystem, tmpWal);
+		}
+		fileSystem.rmSync(targetShm, {force: true});
+		for (const live of [targetDb, targetWal]) {
+			if (fileSystem.existsSync(live)) {
+				const bak = `${live}.bak${suffix}`;
+				tempFiles.push(bak);
+				fileSystem.copyFileSync(live, bak);
+				fsyncPath(fileSystem, bak);
+				backups.push({bak, live});
+			}
+		}
+		if (!tmpWal) {
+			fileSystem.rmSync(targetWal, {force: true});
 		}
 		else {
-			const tmpWal = `${targetWal}${suffix}`;
-			tempFiles.push(tmpWal);
-			fs.copyFileSync(srcWal, tmpWal);
-			fs.renameSync(tmpWal, targetWal);
+			renameWithRetry(fileSystem, tmpWal, targetWal);
+			moved.push(targetWal);
 		}
-		const tmpDb = `${targetDb}${suffix}`;
-		tempFiles.push(tmpDb);
-		fs.copyFileSync(path.join(generatedDir, 'opencode.sqlite'), tmpDb);
-		fs.renameSync(tmpDb, targetDb);
+		renameWithRetry(fileSystem, tmpDb, targetDb);
+		moved.push(targetDb);
+	}
+	catch (error) {
+		for (const {bak, live} of backups) {
+			if (fileSystem.existsSync(bak)) {
+				try {
+					renameWithRetry(fileSystem, bak, live);
+				}
+				catch {
+					unrestoredBackups.add(bak);
+				}
+			}
+		}
+		for (const live of moved) {
+			if (!backups.some(entry => entry.live === live)) {
+				try {
+					fileSystem.rmSync(live, {force: true});
+				}
+				catch {}
+			}
+		}
+		throw error;
 	}
 	finally {
 		for (const file of tempFiles) {
-			fs.rmSync(file, {force: true});
+			if (!unrestoredBackups.has(file)) {
+				try {
+					fileSystem.rmSync(file, {force: true});
+				}
+				catch {}
+			}
 		}
 	}
 	return targetDb;
@@ -247,4 +314,4 @@ const terminateChild = async (proc, childState, options = {}) => {
 	}
 	return childState.exited;
 };
-module.exports = {hasLegacyElectronState, isPrimaryRunePipeActive, migrateLegacyProfile, stageLegacyDirectory};
+module.exports = {hasLegacyElectronState, isPrimaryRunePipeActive, migrateLegacyProfile, publishMigratedDb, stageLegacyDirectory};

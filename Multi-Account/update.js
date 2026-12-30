@@ -6,6 +6,10 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const {isLinkedWorktreeDir, isUnderTempDir, resolveExecutable} = require('./launcher');
+// 2026-12-30
+// "Enforce fsync atomic writes, transactional DB publish, and LKG boot recovery in OpenCode Addons":
+// https://github.com/dmitry-ai/opencode-addons/issues/28
+const {writeFileAtomic} = require('./profile-config');
 const {readProfiles} = require('./profiles');
 const {hasLegacyElectronState, migrateLegacyProfile} = require('./rune-migration');
 const allowedDownloadHosts = new Set(['opencode.ai']);
@@ -160,7 +164,10 @@ const ensureVerifiedInstaller = async ({fetchImpl = globalThis.fetch, localAppDa
 			throw Error(`OpenCode installer size mismatch: expected ${target.size} bytes, got ${bytes.length}`);
 		}
 		const outPath = path.join(tempDir, 'opencode-desktop-win-x64.exe');
-		fs.writeFileSync(outPath, bytes);
+		// 2026-12-30
+		// "Enforce fsync atomic writes, transactional DB publish, and LKG boot recovery in OpenCode Addons":
+		// https://github.com/dmitry-ai/opencode-addons/issues/28
+		writeFileAtomic(outPath, bytes);
 		const actualHash = hashFileSha256(outPath);
 		if (actualHash !== expectedHash) {
 			throw Error(`OpenCode installer SHA-256 mismatch: expected ${expectedHash}, got ${actualHash}`);

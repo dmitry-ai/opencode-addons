@@ -8,6 +8,10 @@ const {ensureInstructions, listAlwaysOnRules, writeFileAtomic} = require('./prof
 const {readProfiles} = require('./profiles');
 // 2026-12-24 "Preserve legacy Electron settings when migrating isolated OpenCode profiles to Rune": https://github.com/dmitry-ai/opencode-addons/issues/22
 const {migrateLegacyProfile} = require('./rune-migration');
+// 2026-12-30
+// "Enforce fsync atomic writes, transactional DB publish, and LKG boot recovery in OpenCode Addons":
+// https://github.com/dmitry-ai/opencode-addons/issues/28
+const defaultBootLogFile = path.resolve(__dirname, 'state', 'boot-crash.log');
 // 2026-12-12 "Activate an open profile window instead of spawning a second OpenCode process": https://github.com/dmitry-ai/opencode-addons/issues/7
 /**
  * @used-by {@link import('./launcher.test.js')}
@@ -20,6 +24,20 @@ const activateExistingWindow = ({helper = path.join(__dirname, 'WindowIdentity.e
 		r = 0 === spawnSync(helper, ['--activate', profile.id], {timeout: 5000, windowsHide: true}).status;
 	}
 	return r;
+};
+// 2026-12-30
+// "Enforce fsync atomic writes, transactional DB publish, and LKG boot recovery in OpenCode Addons":
+// https://github.com/dmitry-ai/opencode-addons/issues/28
+/**
+ * @used-by {@link import('./launcher.js')}
+ * @used-by {@link launch}
+ */
+const appendBootCrashLog = (file, message, fileSystem = fs) => {
+	try {
+		fileSystem.mkdirSync(path.dirname(file), {recursive: true});
+		fileSystem.appendFileSync(file, `[${new Date().toISOString()}] ERROR: ${message}\n`, 'utf8');
+	}
+	catch {}
 };
 // 2026-12-12 "Harden OpenCode installer worktree safety and lifecycle hook activation": https://github.com/dmitry-ai/opencode-addons/issues/14
 /**
@@ -217,53 +235,65 @@ const isUnderTempDir = targetPath => {
 };
 /**
  * @used-by Multi-Account/launch.vbs
+ * @used-by {@link import('./durability.test.js')}
  * @used-by {@link import('./launcher.js')}
  * @used-by {@link import('./launcher.test.js')}
  */
 const launch = async (id, extraArgs = [], options = {}) => {
-	const profiles = readProfiles({
-		filename: options.profilesFile,
-		home: options.home,
-		roaming: options.roaming
-	});
-	// 2026-12-12 "Add Harness lifecycle hook plugin and unified A0.O/A6.O plugin installation": https://github.com/dmitry-ai/opencode-addons/issues/13
-	const profile = profiles.find(item => item.id === id || item.shortcutName === id);
-	if (!profile) {
-		throw Error('Unknown profile: ' + id);
-	}
-	if (false === profile.enabled) {
-		throw Error('Profile ' + id + ' is disabled');
-	}
-	// 2026-12-12 "Activate an open profile window instead of spawning a second OpenCode process": https://github.com/dmitry-ai/opencode-addons/issues/7
-	const activated = 'A0' !== profile.id && (options.activate || activateExistingWindow)({profile});
-	let r = {activated: true, homeDir: profile.homeDir, id: profile.id, profileRoot: profile.profileRoot};
-	if (!activated) {
-		const cleanArgs = Array.isArray(extraArgs) ? extraArgs.filter(arg => 'string' === typeof arg && arg.length) : [];
-		prepareProfile(profile);
-		// 2026-12-24 "Support OpenCode 2.6.7 Rune runtime and isolated profile launch in Multi-Account": https://github.com/dmitry-ai/opencode-addons/issues/21
-		const executable = resolveExecutable(options);
-		// 2026-12-24 "Preserve legacy Electron settings when migrating isolated OpenCode profiles to Rune": https://github.com/dmitry-ai/opencode-addons/issues/22
-		if ('A0' !== profile.id) {
-			const migration = await (options.migrateLegacy || migrateLegacyProfile)(profile, executable, options.env ? {env: options.env} : undefined);
-			if (migration && 'deferred' === migration.status) {
-				throw Error(`Cannot migrate legacy OpenCode profile ${profile.id} while primary A0.O is active (${migration.reason || 'primary-active'}). Close A0.O once and relaunch ${profile.shortcutName || profile.id} to migrate settings safely.`);
-			}
-			else if (migration && 'failed' === migration.status) {
-				throw Error(`Legacy OpenCode migration failed for ${profile.id} (${migration.reason || 'unknown'}). Launch aborted to preserve legacy settings.`);
-			}
+	// 2026-12-30
+	// "Enforce fsync atomic writes, transactional DB publish, and LKG boot recovery in OpenCode Addons":
+	// https://github.com/dmitry-ai/opencode-addons/issues/28
+	const bootLogFile = options.bootLogFile || defaultBootLogFile;
+	let r;
+	try {
+		const profiles = readProfiles({
+			filename: options.profilesFile,
+			home: options.home,
+			roaming: options.roaming
+		});
+		// 2026-12-12 "Add Harness lifecycle hook plugin and unified A0.O/A6.O plugin installation": https://github.com/dmitry-ai/opencode-addons/issues/13
+		const profile = profiles.find(item => item.id === id || item.shortcutName === id);
+		if (!profile) {
+			throw Error('Unknown profile: ' + id);
 		}
-		const spawnFn = options.spawn || cp.spawn;
-		const child = spawnFn(executable, cleanArgs, spawnOptions(executable, profile, options.env));
-		child.unref?.();
-		const brandFn = options.brandWindow || brandProfileWindow;
-		brandFn({pid: child.pid, profile});
-		r = {
-			id: profile.id,
-			pid: child.pid,
-			profileRoot: profile.profileRoot,
-			homeDir: profile.homeDir,
-			executable
-		};
+		if (false === profile.enabled) {
+			throw Error('Profile ' + id + ' is disabled');
+		}
+		// 2026-12-12 "Activate an open profile window instead of spawning a second OpenCode process": https://github.com/dmitry-ai/opencode-addons/issues/7
+		const activated = 'A0' !== profile.id && (options.activate || activateExistingWindow)({profile});
+		r = {activated: true, homeDir: profile.homeDir, id: profile.id, profileRoot: profile.profileRoot};
+		if (!activated) {
+			const cleanArgs = Array.isArray(extraArgs) ? extraArgs.filter(arg => 'string' === typeof arg && arg.length) : [];
+			prepareProfile(profile);
+			// 2026-12-24 "Support OpenCode 2.6.7 Rune runtime and isolated profile launch in Multi-Account": https://github.com/dmitry-ai/opencode-addons/issues/21
+			const executable = resolveExecutable(options);
+			// 2026-12-24 "Preserve legacy Electron settings when migrating isolated OpenCode profiles to Rune": https://github.com/dmitry-ai/opencode-addons/issues/22
+			if ('A0' !== profile.id) {
+				const migration = await (options.migrateLegacy || migrateLegacyProfile)(profile, executable, options.env ? {env: options.env} : undefined);
+				if (migration && 'deferred' === migration.status) {
+					throw Error(`Cannot migrate legacy OpenCode profile ${profile.id} while primary A0.O is active (${migration.reason || 'primary-active'}). Close A0.O once and relaunch ${profile.shortcutName || profile.id} to migrate settings safely.`);
+				}
+				else if (migration && 'failed' === migration.status) {
+					throw Error(`Legacy OpenCode migration failed for ${profile.id} (${migration.reason || 'unknown'}). Launch aborted to preserve legacy settings.`);
+				}
+			}
+			const spawnFn = options.spawn || cp.spawn;
+			const child = spawnFn(executable, cleanArgs, spawnOptions(executable, profile, options.env));
+			child.unref?.();
+			const brandFn = options.brandWindow || brandProfileWindow;
+			brandFn({pid: child.pid, profile});
+			r = {
+				id: profile.id,
+				pid: child.pid,
+				profileRoot: profile.profileRoot,
+				homeDir: profile.homeDir,
+				executable
+			};
+		}
+	}
+	catch (error) {
+		appendBootCrashLog(bootLogFile, `[${id}] ${error.message}`, options.fs || fs);
+		throw error;
 	}
 	return r;
 };
@@ -393,10 +423,17 @@ const spawnOptions = (executable, profile, original = process.env) => ({
 if (module === require.main) {
 	const [first, ...rest] = process.argv.slice(2);
 	// 2026-12-12 "Load Harness global rules and shared skills in every OpenCode profile": https://github.com/dmitry-ai/opencode-addons/issues/6
+	// 2026-12-30
+	// "Enforce fsync atomic writes, transactional DB publish, and LKG boot recovery in OpenCode Addons":
+	// https://github.com/dmitry-ai/opencode-addons/issues/28
+	const viaLaunch = Boolean(first && '--prepare' !== first);
 	const run = '--prepare' === first
 		? () => Promise.resolve().then(() => console.log(JSON.stringify(prepareById(rest[0]))))
 		: () => first ? launch(first, rest) : Promise.reject(Error('Profile ID argument is required'));
 	run().catch(error => {
+		if (!viaLaunch) {
+			appendBootCrashLog(defaultBootLogFile, error.message);
+		}
 		console.error(error.message);
 		process.exitCode = 1;
 	});

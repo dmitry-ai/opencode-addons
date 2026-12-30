@@ -5,6 +5,10 @@ const path = require('node:path');
 // 2026-12-12 "Load Harness global rules and shared skills in every OpenCode profile": https://github.com/dmitry-ai/opencode-addons/issues/6
 const alwaysOn = /^trigger:\s*always_on\s*$/m;
 const frontmatter = /^\uFEFF?---\r?\n([\s\S]*?)\r?\n---/;
+// 2026-12-30
+// "Enforce fsync atomic writes, transactional DB publish, and LKG boot recovery in OpenCode Addons":
+// https://github.com/dmitry-ai/opencode-addons/issues/28
+const RETRYABLE_RENAME_CODES = new Set(['EACCES', 'EBUSY', 'EPERM']);
 /**
  * @used-by {@link ensureInstructions}
  */
@@ -244,32 +248,96 @@ const valueEndIndex = (tokens, startIdx) => {
 	}
 	return r;
 };
+// 2026-12-30
+// "Enforce fsync atomic writes, transactional DB publish, and LKG boot recovery in OpenCode Addons":
+// https://github.com/dmitry-ai/opencode-addons/issues/28
+/**
+ * @used-by {@link import('./rune-migration.js').publishMigratedDb}
+ * @used-by {@link import('./rune-migration.js')}
+ * @used-by {@link writeFileAtomic}
+ */
+const renameWithRetry = (fileSystem, temporary, filename, retryMs = 15) => {
+	const buf = 0 < retryMs ? new Int32Array(new SharedArrayBuffer(4)) : null;
+	for (let attempt = 0; 5 > attempt; attempt += 1) {
+		try {
+			fileSystem.renameSync(temporary, filename);
+			break;
+		}
+		catch (error) {
+			if (4 === attempt || !RETRYABLE_RENAME_CODES.has(error?.code)) {
+				throw error;
+			}
+			if (buf) {
+				Atomics.wait(buf, 0, 0, retryMs * (attempt + 1));
+			}
+		}
+	}
+};
+// 2026-12-30
+// "Enforce fsync atomic writes, transactional DB publish, and LKG boot recovery in OpenCode Addons":
+// https://github.com/dmitry-ai/opencode-addons/issues/28
+/**
+ * @used-by {@link writeFileAtomic}
+ */
+const writeTempContent = (fileSystem, temporary, content, sync) => {
+	if (!sync) {
+		fileSystem.writeFileSync(temporary, content);
+	}
+	else {
+		const descriptor = fileSystem.openSync(temporary, 'wx');
+		try {
+			fileSystem.writeFileSync(descriptor, content);
+			fileSystem.fsyncSync(descriptor);
+		}
+		finally {
+			fileSystem.closeSync(descriptor);
+		}
+	}
+};
 // 2026-12-29
 // "Enforce atomic persistence in OpenCode Addons":
 // https://github.com/dmitry-ai/opencode-addons/issues/27
 /**
  * @used-by {@link ensureInstructions}
+ * @used-by {@link import('./durability.test.js')}
  * @used-by {@link import('./launcher.js').ensureServicePort}
  * @used-by {@link import('./launcher.js')}
  * @used-by {@link import('./profile-config.test.js')}
+ * @used-by {@link import('./update.js').ensureVerifiedInstaller}
+ * @used-by {@link import('./update.js')}
  */
-const writeFileAtomic = (filename, content, {fs: fileSystem = fs} = {}) => {
+const writeFileAtomic = (filename, content, {backup = false, fs: fileSystem = fs, renameRetryMs = 15, sync = true} = {}) => {
 	const dir = path.dirname(filename);
 	fileSystem.mkdirSync(dir, {recursive: true});
-	const temporary = path.join(dir, `.${path.basename(filename)}.${process.pid}.${crypto.randomBytes(6).toString('hex')}.tmp`);
-	let renamed = false;
-	try {
-		fileSystem.writeFileSync(temporary, content, 'utf8');
-		fileSystem.renameSync(temporary, filename);
-		renamed = true;
-	}
-	finally {
-		if (!renamed) {
+	// 2026-12-30
+	// "Enforce fsync atomic writes, transactional DB publish, and LKG boot recovery in OpenCode Addons":
+	// https://github.com/dmitry-ai/opencode-addons/issues/28
+	if (backup && fileSystem.existsSync(filename)) {
+		const prev = fileSystem.readFileSync(filename);
+		if (0 < prev.length && -1 === prev.indexOf(0)) {
+			const bakTmp = path.join(dir, `.${path.basename(filename)}.bak.${process.pid}.${crypto.randomBytes(6).toString('hex')}.tmp`);
 			try {
-				fileSystem.rmSync(temporary, {force: true});
+				writeTempContent(fileSystem, bakTmp, prev, sync);
+				renameWithRetry(fileSystem, bakTmp, filename + '.bak', renameRetryMs);
 			}
-			catch {}
+			finally {
+				try {
+					fileSystem.rmSync(bakTmp, {force: true});
+				}
+				catch {}
+			}
 		}
 	}
+	const temporary = path.join(dir, `.${path.basename(filename)}.${process.pid}.${crypto.randomBytes(6).toString('hex')}.tmp`);
+	try {
+		writeTempContent(fileSystem, temporary, content, sync);
+		renameWithRetry(fileSystem, temporary, filename, renameRetryMs);
+	}
+	finally {
+		try {
+			fileSystem.rmSync(temporary, {force: true});
+		}
+		catch {}
+	}
 };
-module.exports = {ensureInstructions, listAlwaysOnRules, readConfig, tokenizeJsonc, writeFileAtomic};
+module.exports = {ensureInstructions, listAlwaysOnRules, readConfig, renameWithRetry, tokenizeJsonc, writeFileAtomic};

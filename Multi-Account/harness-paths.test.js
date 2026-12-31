@@ -51,7 +51,7 @@ test('findRegistryFile honours HARNESS_PATHS_FILE and fails when no registry exi
 });
 test('findRegistryFile walks ancestors to the sibling harness checkout', () => {
 	withTemp(root => {
-		const registryDir = path.join(root, 'harness', '\u2c0f', '\u227b', '\u2655', '\u26ef');
+		const registryDir = path.join(root, 'harness', 'Ⰿ', '≻', '♕', '⛯');
 		fs.mkdirSync(registryDir, {recursive: true});
 		const file = writeRegistry(registryDir, {X: '1'});
 		const nested = path.join(root, 'products', 'OpenCode', 'Addons');

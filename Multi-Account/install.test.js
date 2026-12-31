@@ -102,7 +102,7 @@ test('Invoke-WindowIdentityBuild leaves existing binary intact and removes temp 
 test('Assert-CanonicalInstallRoot and top-level install.ps1 reject worktree roots while allowing canonical repo root', () => {
 	const root = fs.mkdtempSync(path.join(os.tmpdir(), 'oc-install-guard-'));
 	try {
-		const wtDir = path.join(root, '\ua616', 'data', 'worktrees', 'oc-fake', 'Multi-Account');
+		const wtDir = path.join(root, 'ꘖ', 'data', 'worktrees', 'oc-fake', 'Multi-Account');
 		fs.mkdirSync(wtDir, {recursive: true});
 		const wtCopy = path.join(wtDir, 'install.ps1');
 		fs.copyFileSync(installScript, wtCopy);

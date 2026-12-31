@@ -199,7 +199,7 @@ const isLinkedWorktreeDir = dir => {
 			resolved = fs.realpathSync(resolved);
 		}
 		catch {}
-		if (resolved.replaceAll('\\', '/').toLowerCase().includes('/\ua616/data/worktrees/')) {
+		if (resolved.replaceAll('\\', '/').toLowerCase().includes('/ꘖ/data/worktrees/')) {
 			r = true;
 		}
 		else {

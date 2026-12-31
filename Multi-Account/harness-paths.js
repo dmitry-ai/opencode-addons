@@ -2,7 +2,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 // 2026-12-12 "Resolve skillsRoot from the Harness path registry template": https://github.com/dmitry-ai/opencode-addons/issues/4
-const registrySegments = ['\u2c0f', '\u227b', '\u2655', '\u26ef', 'paths.json'];
+const registrySegments = ['Ⰿ', '≻', '♕', '⛯', 'paths.json'];
 const tokenPattern = /\$\{([^}]*)\}|%([A-Za-z_][A-Za-z0-9_]*)%/g;
 const variableName = /^[A-Za-z_][A-Za-z0-9_]*$/;
 /**

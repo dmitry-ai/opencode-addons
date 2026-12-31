@@ -135,7 +135,7 @@ test('bridge detects deeply nested tracked workspaces, extracts multi-turn title
 		const tracked = path.join(root, 'tracked');
 		const deep = path.join(tracked, 'a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i', 'j', 'k', 'l');
 		fs.mkdirSync(untracked, {recursive: true});
-		fs.mkdirSync(path.join(tracked, '\ua616'), {recursive: true});
+		fs.mkdirSync(path.join(tracked, 'ꘖ'), {recursive: true});
 		fs.mkdirSync(deep, {recursive: true});
 		assert.equal(bridge.isTrackedWorkspace(untracked), false);
 		assert.equal(bridge.isTrackedWorkspace(tracked), true);
@@ -268,8 +268,8 @@ test('bridge invokeHook runs asynchronously, guards EPIPE and pre-aborted signal
 test('harness-lifecycle runs PreInvocation, updates title, enforces PreToolUse for primary and child sessions, scopes StopGate, and evicts caches', async () => {
 	await withTemp(async root => {
 		const other = path.join(root, 'other');
-		fs.mkdirSync(path.join(root, '\ua616'), {recursive: true});
-		fs.mkdirSync(path.join(other, '\ua616'), {recursive: true});
+		fs.mkdirSync(path.join(root, 'ꘖ'), {recursive: true});
+		fs.mkdirSync(path.join(other, 'ꘖ'), {recursive: true});
 		const hookInvocations = [];
 		const runHook = async (script, payload) => {
 			hookInvocations.push({payload, script});
@@ -336,7 +336,7 @@ test('harness-lifecycle runs PreInvocation, updates title, enforces PreToolUse f
 });
 test('harness-lifecycle catches synthetic rejections and falls back to session.idle when experimental.idle is unavailable', async () => {
 	await withTemp(async root => {
-		fs.mkdirSync(path.join(root, '\ua616'), {recursive: true});
+		fs.mkdirSync(path.join(root, 'ꘖ'), {recursive: true});
 		const sessions = {ses_prim: {id: 'ses_prim', location: {directory: root}, outcome: 'succeeded', parentID: null}};
 		const runHook = async () => ({decision: 'continue', reason: 'FILE-3 Stop Gate: run answer-prepare'});
 		const mock = createMockContext({directory: root, rejectExperimentalIdle: true, rejectSynthetic: true, sessions});
@@ -352,7 +352,7 @@ test('harness-lifecycle emits synthetic error and interrupts on PreInvocation te
 	await withTemp(async root => {
 		const tracked = path.join(root, 'tracked');
 		const untracked = path.join(root, 'untracked');
-		fs.mkdirSync(path.join(tracked, '\ua616'), {recursive: true});
+		fs.mkdirSync(path.join(tracked, 'ꘖ'), {recursive: true});
 		fs.mkdirSync(untracked, {recursive: true});
 		let called = 0;
 		const runHook = async () => {
@@ -382,7 +382,7 @@ test('harness-lifecycle emits synthetic error and interrupts on PreInvocation te
 // 2026-12-12 "Harden OpenCode installer worktree safety and lifecycle hook activation": https://github.com/dmitry-ai/opencode-addons/issues/14
 test('bridge extracts every multi-file patch target including Delete, Move to, deduplication, and headerless cwd fallback', async () => {
 	await withTemp(async root => {
-		const patchText = '*** Begin Patch\n*** Update File: benign.txt\n*** Move to: scripts/renamed.py\n*** Delete File: old.py\n*** Update File: benign.txt\n*** Add File: \ua66e/\u227a/1-20/1.md\n*** End Patch';
+		const patchText = '*** Begin Patch\n*** Update File: benign.txt\n*** Move to: scripts/renamed.py\n*** Delete File: old.py\n*** Update File: benign.txt\n*** Add File: ꙮ/≺/1-20/1.md\n*** End Patch';
 		const calls = bridge.mapToolCalls('patch', {patchText}, root);
 		assert.equal(calls.length, 4);
 		for (const c of calls) {
@@ -390,7 +390,7 @@ test('bridge extracts every multi-file patch target including Delete, Move to, d
 			assert.equal(c.args.Target, null);
 		}
 		assert.equal(calls[2].args.Path.replaceAll('\\', '/').endsWith('/old.py'), true);
-		assert.equal(calls[3].args.Path.replaceAll('\\', '/').endsWith('/\ua66e/\u227a/1-20/1.md'), true);
+		assert.equal(calls[3].args.Path.replaceAll('\\', '/').endsWith('/ꙮ/≺/1-20/1.md'), true);
 		const fallback = bridge.mapToolCalls('patch', {patchText: 'raw diff without headers'}, root);
 		assert.equal(fallback.length, 1);
 		assert.equal(fallback[0].args.Path, root);
@@ -398,7 +398,7 @@ test('bridge extracts every multi-file patch target including Delete, Move to, d
 });
 test('harness-lifecycle gates all multi-file patch targets, filters failed/interrupted session.idle fallback, and evicts sessionCache and titles on session.moved', async () => {
 	await withTemp(async root => {
-		fs.mkdirSync(path.join(root, '\ua616'), {recursive: true});
+		fs.mkdirSync(path.join(root, 'ꘖ'), {recursive: true});
 		const gatedPaths = [];
 		const runHook = async (script, payload) => {
 			let r = {};
@@ -454,7 +454,7 @@ test('harness-lifecycle reloads fresh bridge.js exports when re-required through
 		const linkDir = path.join(root, 'link-plugin');
 		const tracked = path.join(root, 'tracked');
 		fs.mkdirSync(realDir, {recursive: true});
-		fs.mkdirSync(path.join(tracked, '\ua616'), {recursive: true});
+		fs.mkdirSync(path.join(tracked, 'ꘖ'), {recursive: true});
 		fs.copyFileSync(path.join(__dirname, 'plugins', 'harness-lifecycle', 'index.js'), path.join(realDir, 'index.js'));
 		fs.copyFileSync(path.join(__dirname, 'plugins', 'harness-lifecycle', 'bridge.js'), path.join(realDir, 'bridge.js'));
 		fs.symlinkSync(realDir, linkDir, 'junction');

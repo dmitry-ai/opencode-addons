@@ -243,7 +243,7 @@ test('runUpdate handles check mode, worktree guard, active-process blocking, ful
 		assert.deepEqual(checked.pendingMigrations, ['A7']);
 		let worktreePreCheckSideEffects = 0;
 		assert.throws(() => assertSafeUpdateTarget(
-			path.join('C:', 'repo', '\ua616', 'data', 'worktrees', 'oc-24', 'Multi-Account'),
+			path.join('C:', 'repo', 'ꘖ', 'data', 'worktrees', 'oc-24', 'Multi-Account'),
 			path.join(root, 'Local'),
 			''
 		), /worktree/i);
@@ -261,7 +261,7 @@ test('runUpdate handles check mode, worktree guard, active-process blocking, ful
 			mode: 'apply',
 			profilesFile,
 			roaming,
-			scriptDir: path.join('C:', 'repo', '\ua616', 'data', 'worktrees', 'oc-24', 'Multi-Account')
+			scriptDir: path.join('C:', 'repo', 'ꘖ', 'data', 'worktrees', 'oc-24', 'Multi-Account')
 		}), /worktree/i);
 		assert.equal(worktreePreCheckSideEffects, 0);
 		await assert.rejects(() => runUpdate({

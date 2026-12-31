@@ -9,7 +9,7 @@ let cachedLazyFlag = null;
 const cachedScriptsDirs = new Map();
 // 2026-12-24 "Support OpenCode 2.6.7 Rune runtime and isolated profile launch in Multi-Account": https://github.com/dmitry-ai/opencode-addons/issues/21
 const isolationEnvKeys = new Set(['OPENCODE_CONFIG_DIR', 'OPENCODE_DISABLE_AUTOUPDATE', 'RUNE_DIRS_ROOT', 'XDG_CACHE_HOME', 'XDG_CONFIG_HOME', 'XDG_DATA_HOME']);
-const trackedMarkers = ['\ua616', '\ua66e', '.agents', path.join('_', '\ua616'), path.join('_', '\ua66e')];
+const trackedMarkers = ['ꘖ', 'ꙮ', '.agents', path.join('_', 'ꘖ'), path.join('_', 'ꙮ')];
 /**
  * @used-by {@link import('./index.js')} (loadBridge)
  */

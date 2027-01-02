@@ -255,7 +255,9 @@ test('assertSafePrepareTarget blocks live host profile roots from worktrees and 
 		const canonDir = path.join(root, 'canon', 'Multi-Account');
 		fs.mkdirSync(path.join(root, 'canon', '.git'), {recursive: true});
 		fs.mkdirSync(canonDir, {recursive: true});
-		const wtScript = path.join('C:', 'repo', 'ꘖ', 'data', 'worktrees', 'oc-14', 'Multi-Account');
+		// 2027-01-02 "Remove transitional V2 path fallbacks in OpenCode Addons":
+		// https://github.com/dmitry-ai/opencode-addons/issues/31
+		const wtScript = path.join('C:', 'repo', 'ꘖ', '♺', 'worktrees', 'oc-14', 'Multi-Account');
 		const tmpSub = path.join(os.tmpdir(), 'oc-unit-1');
 		assert.throws(() => assertSafePrepareTarget({configDir: 'C:\\Users\\alice\\.config\\opencode', id: 'A0'}, wtScript), /worktree/i);
 		assert.throws(() => assertSafePrepareTarget({configDir: 'C:\\Users\\alice\\.config\\opencode', id: 'A0'}, linkedDir), /worktree/i);

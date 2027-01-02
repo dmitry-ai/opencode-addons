@@ -200,11 +200,10 @@ const isLinkedWorktreeDir = dir => {
 			resolved = fs.realpathSync(resolved);
 		}
 		catch {}
-		// 2027-01-02
-		// "Resolve V3 runtime-snapshots and worktrees paths in OpenCode Addons":
-		// https://github.com/dmitry-ai/opencode-addons/issues/30
+		// 2027-01-02 "Remove transitional V2 path fallbacks in OpenCode Addons":
+		// https://github.com/dmitry-ai/opencode-addons/issues/31
 		const norm = resolved.replaceAll('\\', '/').toLowerCase();
-		if (norm.includes('/ꘖ/♺/worktrees/') || norm.includes('/ꘖ/data/worktrees/')) {
+		if (norm.includes('/ꘖ/♺/worktrees/')) {
 			r = true;
 		}
 		else {

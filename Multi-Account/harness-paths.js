@@ -76,13 +76,10 @@ const readLkgPathsFile = regFile => {
 	if (null === r) {
 		const regDir = path.dirname(path.resolve(regFile));
 		const storeDirs = [
-			// 2027-01-02
-			// "Resolve V3 runtime-snapshots and worktrees paths in OpenCode Addons":
-			// https://github.com/dmitry-ai/opencode-addons/issues/30
+			// 2027-01-02 "Remove transitional V2 path fallbacks in OpenCode Addons":
+			// https://github.com/dmitry-ai/opencode-addons/issues/31
 			path.resolve(regDir, '../../../..', 'ꘖ', 'Ⰿ', '♙', 'runtime-snapshots'),
-			path.resolve(regDir, '..', 'ꘖ', 'Ⰿ', '♙', 'runtime-snapshots'),
-			path.resolve(regDir, '../../../..', 'ꘖ', 'data', 'runtime-snapshots'),
-			path.resolve(regDir, '..', 'ꘖ', 'data', 'runtime-snapshots')
+			path.resolve(regDir, '..', 'ꘖ', 'Ⰿ', '♙', 'runtime-snapshots')
 		];
 		for (const storeDir of storeDirs) {
 			const releasesDir = path.join(storeDir, 'releases');

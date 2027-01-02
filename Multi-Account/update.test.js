@@ -242,8 +242,10 @@ test('runUpdate handles check mode, worktree guard, active-process blocking, ful
 		assert.deepEqual(checked.activePids, [5150]);
 		assert.deepEqual(checked.pendingMigrations, ['A7']);
 		let worktreePreCheckSideEffects = 0;
+		// 2027-01-02 "Remove transitional V2 path fallbacks in OpenCode Addons":
+		// https://github.com/dmitry-ai/opencode-addons/issues/31
 		assert.throws(() => assertSafeUpdateTarget(
-			path.join('C:', 'repo', 'ꘖ', 'data', 'worktrees', 'oc-24', 'Multi-Account'),
+			path.join('C:', 'repo', 'ꘖ', '♺', 'worktrees', 'oc-24', 'Multi-Account'),
 			path.join(root, 'Local'),
 			''
 		), /worktree/i);
@@ -261,7 +263,7 @@ test('runUpdate handles check mode, worktree guard, active-process blocking, ful
 			mode: 'apply',
 			profilesFile,
 			roaming,
-			scriptDir: path.join('C:', 'repo', 'ꘖ', 'data', 'worktrees', 'oc-24', 'Multi-Account')
+			scriptDir: path.join('C:', 'repo', 'ꘖ', '♺', 'worktrees', 'oc-24', 'Multi-Account')
 		}), /worktree/i);
 		assert.equal(worktreePreCheckSideEffects, 0);
 		await assert.rejects(() => runUpdate({

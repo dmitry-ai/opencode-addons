@@ -46,17 +46,19 @@ test('t01', context => {
 	assert.equal('{"port":1}\n', fs.readFileSync(target + '.bak', 'utf8'));
 	assert.equal('{"port":2}\n', fs.readFileSync(target, 'utf8'));
 });
+// 2027-01-02 "Remove transitional V2 path fallbacks in OpenCode Addons":
+// https://github.com/dmitry-ai/opencode-addons/issues/31
 test('t02', context => {
 	const root = makeTemp(context);
 	const harnessRoot = path.join(root, 'harness');
 	const regFile = path.join(harnessRoot, 'Ⰿ', '≻', '♕', '⛯', 'paths.json');
-	const relFile = path.join(harnessRoot, 'ꘖ', 'data', 'runtime-snapshots', 'releases', 'rev1', 'paths.json');
-	const ptrFile = path.join(harnessRoot, 'ꘖ', 'data', 'runtime-snapshots', 'current.json');
+	const relFile = path.join(harnessRoot, 'ꘖ', 'Ⰿ', '♙', 'runtime-snapshots', 'releases', 'rev1', 'paths.json');
+	const ptrFile = path.join(harnessRoot, 'ꘖ', 'Ⰿ', '♙', 'runtime-snapshots', 'current.json');
 	fs.mkdirSync(path.dirname(regFile), {recursive: true});
 	fs.mkdirSync(path.dirname(relFile), {recursive: true});
-	fs.writeFileSync(regFile, Buffer.alloc(128, 0));
-	fs.writeFileSync(relFile, JSON.stringify({variables: {HARNESS_RULES: 'C:/rules'}}));
-	fs.writeFileSync(ptrFile, JSON.stringify({current: 'rev1'}));
+	writeFileAtomic(regFile, Buffer.alloc(128, 0));
+	writeFileAtomic(relFile, JSON.stringify({variables: {HARNESS_RULES: 'C:/rules'}}));
+	writeFileAtomic(ptrFile, JSON.stringify({current: 'rev1'}));
 	const vars = readHarnessVariables({env: {HARNESS_PATHS_FILE: regFile}});
 	assert.equal('C:/rules', vars.HARNESS_RULES);
 });
@@ -93,20 +95,22 @@ test('t04', async context => {
 	assert.equal(true, fs.existsSync(bootLog));
 	assert.match(fs.readFileSync(bootLog, 'utf8'), /ERROR:/);
 });
+// 2027-01-02 "Remove transitional V2 path fallbacks in OpenCode Addons":
+// https://github.com/dmitry-ai/opencode-addons/issues/31
 test('t05', context => {
 	const root = makeTemp(context);
 	const harnessRoot = path.join(root, 'harness');
 	const regFile = path.join(harnessRoot, 'Ⰿ', '≻', '♕', '⛯', 'paths.json');
-	const relBad = path.join(harnessRoot, 'ꘖ', 'data', 'runtime-snapshots', 'releases', 'rev2', 'paths.json');
-	const relGood = path.join(harnessRoot, 'ꘖ', 'data', 'runtime-snapshots', 'releases', 'rev1', 'paths.json');
-	const ptrFile = path.join(harnessRoot, 'ꘖ', 'data', 'runtime-snapshots', 'current.json');
+	const relBad = path.join(harnessRoot, 'ꘖ', 'Ⰿ', '♙', 'runtime-snapshots', 'releases', 'rev2', 'paths.json');
+	const relGood = path.join(harnessRoot, 'ꘖ', 'Ⰿ', '♙', 'runtime-snapshots', 'releases', 'rev1', 'paths.json');
+	const ptrFile = path.join(harnessRoot, 'ꘖ', 'Ⰿ', '♙', 'runtime-snapshots', 'current.json');
 	fs.mkdirSync(path.dirname(regFile), {recursive: true});
 	fs.mkdirSync(path.dirname(relBad), {recursive: true});
 	fs.mkdirSync(path.dirname(relGood), {recursive: true});
-	fs.writeFileSync(regFile, 'null');
-	fs.writeFileSync(relBad, 'null');
-	fs.writeFileSync(relGood, JSON.stringify({variables: {HARNESS_RULES: 'C:/prev-rules'}}));
-	fs.writeFileSync(ptrFile, JSON.stringify({current: 'rev2', previous: 'rev1'}));
+	writeFileAtomic(regFile, 'null');
+	writeFileAtomic(relBad, 'null');
+	writeFileAtomic(relGood, JSON.stringify({variables: {HARNESS_RULES: 'C:/prev-rules'}}));
+	writeFileAtomic(ptrFile, JSON.stringify({current: 'rev2', previous: 'rev1'}));
 	const vars = readHarnessVariables({env: {HARNESS_PATHS_FILE: regFile}});
 	assert.equal('C:/prev-rules', vars.HARNESS_RULES);
 });
@@ -158,4 +162,18 @@ test('t08', context => {
 	const vars = readHarnessVariables({env: {HARNESS_PATHS_FILE: regFile}});
 	assert.equal('C:/rules-v3', vars.HARNESS_RULES);
 	assert.equal(true, isLinkedWorktreeDir(path.join(root, 'ꘖ', '♺', 'worktrees', 'wt1')));
+});
+// 2027-01-02 "Remove transitional V2 path fallbacks in OpenCode Addons":
+// https://github.com/dmitry-ai/opencode-addons/issues/31
+test('t09', context => {
+	const root = makeTemp(context);
+	const harnessRoot = path.join(root, 'harness');
+	const regFile = path.join(harnessRoot, 'Ⰿ', '≻', '♕', '⛯', 'paths.json');
+	const relFile = path.join(harnessRoot, 'ꘖ', 'data', 'runtime-snapshots', 'releases', 'old', 'paths.json');
+	fs.mkdirSync(path.dirname(regFile), {recursive: true});
+	fs.mkdirSync(path.dirname(relFile), {recursive: true});
+	writeFileAtomic(regFile, Buffer.alloc(128, 0));
+	writeFileAtomic(relFile, JSON.stringify({variables: {HARNESS_RULES: 'C:/old'}}));
+	assert.throws(() => readHarnessVariables({env: {HARNESS_PATHS_FILE: regFile}}));
+	assert.equal(false, isLinkedWorktreeDir(path.join(root, 'ꘖ', 'data', 'worktrees', 'wt1')));
 });

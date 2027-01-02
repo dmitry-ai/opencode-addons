@@ -188,6 +188,7 @@ const ensureSkillsJunction = (targetDir, sourceDir) => {
 // 2026-12-12 "Harden OpenCode installer worktree safety and lifecycle hook activation": https://github.com/dmitry-ai/opencode-addons/issues/14
 /**
  * @used-by {@link assertSafePrepareTarget}
+ * @used-by {@link import('./durability.test.js')}
  * @used-by {@link import('./update.js').assertSafeUpdateTarget}
  * @used-by {@link import('./update.js')}
  */
@@ -199,7 +200,11 @@ const isLinkedWorktreeDir = dir => {
 			resolved = fs.realpathSync(resolved);
 		}
 		catch {}
-		if (resolved.replaceAll('\\', '/').toLowerCase().includes('/ꘖ/data/worktrees/')) {
+		// 2027-01-02
+		// "Resolve V3 runtime-snapshots and worktrees paths in OpenCode Addons":
+		// https://github.com/dmitry-ai/opencode-addons/issues/30
+		const norm = resolved.replaceAll('\\', '/').toLowerCase();
+		if (norm.includes('/ꘖ/♺/worktrees/') || norm.includes('/ꘖ/data/worktrees/')) {
 			r = true;
 		}
 		else {

@@ -7,7 +7,7 @@ const os = require('node:os');
 const path = require('node:path');
 const test = require('node:test');
 const {readHarnessVariables} = require('./harness-paths');
-const {launch} = require('./launcher');
+const {isLinkedWorktreeDir, launch} = require('./launcher');
 const {writeFileAtomic} = require('./profile-config');
 const runeMigration = require('./rune-migration');
 // 2026-12-30
@@ -140,4 +140,22 @@ test('t07', async context => {
 	fs.writeFileSync(profilesFile, JSON.stringify({profiles: [{enabled: true, id: 'A0', shortcutName: 'A0.O'}]}));
 	await assert.rejects(() => launch('A0', [], {activate: () => false, bootLogFile: bootLog, executable: path.join(dir, 'missing.exe'), home: dir, profilesFile, roaming: dir}));
 	assert.match(fs.readFileSync(bootLog, 'utf8'), /ERROR: \[A0\]/);
+});
+// 2027-01-02
+// "Resolve V3 runtime-snapshots and worktrees paths in OpenCode Addons":
+// https://github.com/dmitry-ai/opencode-addons/issues/30
+test('t08', context => {
+	const root = makeTemp(context);
+	const harnessRoot = path.join(root, 'harness');
+	const regFile = path.join(harnessRoot, 'Ⰿ', '≻', '♕', '⛯', 'paths.json');
+	const relFile = path.join(harnessRoot, 'ꘖ', 'Ⰿ', '♙', 'runtime-snapshots', 'releases', 'v3rev', 'paths.json');
+	const ptrFile = path.join(harnessRoot, 'ꘖ', 'Ⰿ', '♙', 'runtime-snapshots', 'current.json');
+	fs.mkdirSync(path.dirname(regFile), {recursive: true});
+	fs.mkdirSync(path.dirname(relFile), {recursive: true});
+	writeFileAtomic(regFile, Buffer.alloc(128, 0));
+	writeFileAtomic(relFile, JSON.stringify({variables: {HARNESS_RULES: 'C:/rules-v3'}}));
+	writeFileAtomic(ptrFile, JSON.stringify({current: 'v3rev'}));
+	const vars = readHarnessVariables({env: {HARNESS_PATHS_FILE: regFile}});
+	assert.equal('C:/rules-v3', vars.HARNESS_RULES);
+	assert.equal(true, isLinkedWorktreeDir(path.join(root, 'ꘖ', '♺', 'worktrees', 'wt1')));
 });
